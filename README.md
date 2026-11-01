@@ -20,6 +20,8 @@ Opens a `Cargo.lock` update PR in every Rust repository in the workspace, and en
 ./repo-tools/bump.sh -j8 --no-merge koan sift
 ```
 
+Repositories that keep a `changelog.d/` also get an `internal` fragment naming the updated crates, committed with the lock file.
+
 Each repository is updated in a temporary worktree cut from `origin`'s default branch. The checkout's current branch and uncommitted changes are left alone, and nothing is committed to the default branch.
 
 Resolution ignores declared `rust-version`s. Edition 2024 workspaces otherwise resolve to the newest versions compatible with their MSRV, so a stale `rust-version` makes `cargo update` downgrade crates, including past security fixes. Any update that still downgrades a crate fails for that repository instead of opening a PR.

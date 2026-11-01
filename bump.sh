@@ -134,7 +134,15 @@ bump_one() {
   )
 
   git switch --quiet -C "$branch"
-  git commit --quiet -m "Update Cargo dependencies" -- Cargo.lock
+  git add Cargo.lock
+  if [[ -f changelog.d/README.md ]]; then
+    local frag="changelog.d/unreleased/internal/cargo-update-$DATE.md"
+    mkdir -p "${frag%/*}"
+    printf -- '- **Cargo dependencies updated.** `cargo update` moves %s crate(s) to their newest releases: %s.\n' \
+      "$n" "$(awk '$1 != "Removing" { print "`" $2 "`" }' <<<"$changes" | paste -sd, - | sed 's/,/, /g')" >"$frag"
+    git add "$frag"
+  fi
+  git commit --quiet -m "Update Cargo dependencies"
   git push --quiet -u origin "$branch" || { result fail "git push failed"; return; }
 
   local url
