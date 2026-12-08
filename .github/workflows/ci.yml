@@ -1,0 +1,21 @@
+# Every repository takes tasks/ from main, so a change here reaches all of
+# them at once: it is checked before it merges.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tasks:
+    name: Tasks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -m unittest discover tests
+      - run: grep -rlE '^#!/usr/bin/env (bash|sh)' tasks | xargs shellcheck

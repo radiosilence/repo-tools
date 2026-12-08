@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Format the Rust, and the askama templates where askama-analyzer is one of the repository's tools"
+set -euo pipefail
+cargo fmt --all
+if grep -q askama-analyzer mise.toml 2>/dev/null; then
+  askama-analyzer fmt
+fi
