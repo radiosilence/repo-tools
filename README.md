@@ -44,4 +44,4 @@ Lists every PR `bump.sh` opened on a given day, with its checks, auto-merge, the
 ./repo-tools/status.sh 2026-12-08
 ```
 
-It makes one GraphQL request for all repositories. Use it instead of `gh run watch`, which polls every three seconds per run: a handful of those running for twenty minutes exhaust the 5,000-request hourly limit that CI jobs using the same account's token also draw on.
+It makes one GraphQL request for all repositories. Use it instead of `gh run watch`, which polls every three seconds per run: a handful of those running for twenty minutes exhaust the 5,000-request hourly limit.
