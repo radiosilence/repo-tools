@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Show every PR bump.sh opened on one day, in a single GitHub API request.
 #
-# Usage: status.sh [DATE]
+# Usage: status.sh [DATE], from the workspace directory bump.sh ran in
 #   DATE  the bump branch's date, YYYY-MM-DD (default today)
 #
 # Each line gives the PR's state, its checks, whether auto-merge is on, the
@@ -16,6 +16,10 @@ DATE=${1:-$(date +%Y-%m-%d)}
 owners=$(for d in */; do
   [[ -e $d/.git && -f $d/Cargo.lock ]] && git -C "$d" remote get-url origin
 done | sed -E 's#^.*github\.com[:/]##; s#/.*##' | sort -u | sed 's/^/user:/' | paste -sd' ' -)
+if [[ -z $owners ]]; then
+  echo "status.sh: no Rust repos in $PWD; run it from the workspace directory" >&2
+  exit 1
+fi
 
 gh api graphql -f q="is:pr head:cargo-bumps/$DATE $owners" -f query='
   query($q: String!) {
