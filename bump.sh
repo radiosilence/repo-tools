@@ -173,8 +173,15 @@ bump_one() {
   local n releasing=0
   n=$(wc -l <<<"$changes" | tr -d ' ')
   ((RELEASE)) && [[ -f scripts/release.sh && $HOLD != *" $repo "* ]] && releasing=1
+  # A release script that records the default branch's commit (a pinned
+  # grammar rev, say) needs that commit on main, which a squashed PR branch
+  # cannot give it: that repo is released on its own, after the update merges.
+  if ((releasing)) && grep -q "rev-parse $base" scripts/release.sh; then
+    releasing=0
+    local own=" (release with its own script once merged: it pins a commit on ${base#origin/})"
+  fi
   if ((DRY)); then
-    result ok "$n crate(s) would change$( ((releasing)) && echo ', with a patch release')$affected"
+    result ok "$n crate(s) would change$( ((releasing)) && echo ', with a patch release')${own:-}$affected"
     return
   fi
 
@@ -235,7 +242,7 @@ bump_one() {
     --title "$title" --body "$body") \
     || { result fail "pushed $branch but gh pr create failed"; return; }
 
-  local note="$n crates${tag:+, $tag}"
+  local note="$n crates${tag:+, $tag}${own:-}"
   if ((MERGE)) && ! gh pr merge -R "$gh_repo" "$url" --squash --auto >/dev/null 2>&1; then
     note+="; auto-merge unavailable"
   fi
