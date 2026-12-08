@@ -45,3 +45,26 @@ Lists every PR `bump.sh` opened on a given day, with its checks, auto-merge, the
 ```
 
 It makes one GraphQL request for all repositories. Use it instead of `gh run watch`, which polls every three seconds per run: a handful of those running for twenty minutes exhaust the 5,000-request hourly limit.
+
+## tasks/
+
+mise tasks shared by every repository, which each repository names in its `mise.toml` by raw URL at a pinned commit:
+
+```toml
+[tasks.changelog]
+file = "https://raw.githubusercontent.com/radiosilence/repo-tools/<commit>/tasks/changelog"
+
+[tasks.unreleased]
+file = "https://raw.githubusercontent.com/radiosilence/repo-tools/<commit>/tasks/unreleased"
+
+[tasks.release]
+file = "https://raw.githubusercontent.com/radiosilence/repo-tools/<commit>/tasks/release"
+```
+
+They were copies in each repository that had begun to drift; a fix now lands once and reaches a repository when its pin moves. Pinning a commit rather than `main` means a change here cannot break every repository's release at once.
+
+- **changelog** writes `CHANGELOG.md` from the fragments in `changelog.d/` (`--check`, `--lint`, `--stdout`, `--release X.Y.Z`). `--unreleased` prints the sections waiting to be released and exits 1 when there are none. The format is described at the top of the script.
+- **unreleased** is `changelog --unreleased`, for scripts and for a quick look before cutting a release.
+- **release** opens a release pull request whose body is the unreleased sections. It moves `version` in `Cargo.toml` (or `$RELEASE_MANIFEST`, set in the task's `env`), the internal crates' pins beside a `path =` there, `Cargo.lock`'s own entries, and `deploy/pulumi`'s package version and `APP_VERSION` where they exist. Anything else that moves with the version goes in the repository's own `release:bump` task, which receives the new version and the current one.
+
+The tasks find the repository from where they run, never from their own location, since mise keeps a fetched task in its cache. `python3 -m unittest discover tests` runs the changelog tests.
