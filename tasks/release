@@ -13,10 +13,16 @@
 #   - `version` in $RELEASE_MANIFEST (Cargo.toml unless the task's env says
 #     otherwise), its [workspace.package] version where it has one, and every
 #     internal crate's pin beside a `path =` in it; then Cargo.lock's own entries
+#   - a README.md line naming one of the workspace's crates as a dependency
+#     (`name = "0.3"`, `package = "name", version = "0.3"`), in the form it
+#     already has: major.minor, or the whole version
 #   - deploy/pulumi/package.json's version and deploy/pulumi/src/versions.ts's
 #     APP_VERSION, where they exist
 #   - anything else the repository's own `release:bump` task moves, given the
 #     new version and the current one
+#
+# A repository's `release:check` task, given the same, runs before anything
+# changes and stops the release by failing.
 set -euo pipefail
 
 version=${usage_version:-${1:-}}
@@ -53,6 +59,10 @@ if [ "$version" = "$current" ] || [ "$newest" != "$version" ]; then
   exit 1
 fi
 
+if mise tasks info release:check >/dev/null 2>&1; then
+  mise run release:check "$version" "$current"
+fi
+
 # A branch left by a closed or merged release PR is cut again; an open PR is not touched.
 local_branch=$(git rev-parse -q --verify "refs/heads/$branch" || true)
 remote_branch=$(git ls-remote --heads origin "$branch")
@@ -85,6 +95,21 @@ sed -i.bak -e "s/^version = \"$current\"/version = \"$version\"/" \
 rm -f "$manifest.bak"
 grep -q "^version = \"$version\"" "$manifest"
 
+if [ -f README.md ] && [ -f Cargo.toml ]; then
+  IFS=. read -r new_major new_minor _ <<<"$version"
+  crates=$(cargo metadata --no-deps --format-version 1 --manifest-path "$manifest" |
+    python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
+  for name in $crates; do
+    sed -E -i.bak \
+      -e "s/^$name = \"[0-9]+\.[0-9]+\"/$name = \"$new_major.$new_minor\"/" \
+      -e "s/^$name = \"[0-9]+\.[0-9]+\.[0-9]+\"/$name = \"$version\"/" \
+      -e "s/package = \"$name\", version = \"[0-9]+\.[0-9]+\"/package = \"$name\", version = \"$new_major.$new_minor\"/" \
+      -e "s/package = \"$name\", version = \"[0-9]+\.[0-9]+\.[0-9]+\"/package = \"$name\", version = \"$version\"/" \
+      README.md
+  done
+  rm -f README.md.bak
+fi
+
 if [ -f deploy/pulumi/package.json ]; then
   sed -i.bak "1,/^  \"version\": /s/^  \"version\": \"[^\"]*\"/  \"version\": \"$version\"/" deploy/pulumi/package.json
   rm -f deploy/pulumi/package.json.bak
@@ -116,4 +141,11 @@ if [ "$push" = 1 ]; then
   gh pr create --title "release: $tag" --body "$notes"
 else
   echo "not pushed (--no-push)"
+fi
+
+if [ -d deploy/pulumi ]; then
+  cat <<MSG
+Once \`gh release view $tag\` succeeds, deploy it:
+  gh workflow run update-apps.yml -R radiosilence/jaritanet
+MSG
 fi
