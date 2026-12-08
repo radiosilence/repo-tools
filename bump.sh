@@ -157,7 +157,7 @@ bump_one() {
     [[ -n $v ]] && vulns+="${vulns:+; }$lock: $v"
   done
   local affected=""
-  [[ -n $vulns ]] && affected=" ${RED}still affected: $vulns$R"
+  [[ -n $vulns ]] && affected=" ${RED}$( ((DRY)) && echo "affected before the update" || echo "still affected"): $vulns$R"
 
   local changes
   changes=$(grep -E '^ *(Updating|Adding|Removing|Downgrading) [^ ]+ v' <<<"$out" | sed 's/^ *//' | sort -u || true)
