@@ -130,24 +130,43 @@ bump_one() {
   git worktree add --quiet --detach "$wt" "$base"
   cd "$wt"
 
-  local out flags=()
+  # The root lock file and any nested ones: fuzz targets, sub-projects, test fixtures.
+  local locks lock out="" o flags=()
+  locks=$(git ls-files 'Cargo.lock' '*/Cargo.lock')
   ((DRY)) && flags+=(--dry-run)
-  if ! out=$(CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow \
-    cargo update ${flags[@]+"${flags[@]}"} 2>&1); then
-    echo "$out"
-    result fail "cargo update failed (see $LOGDIR/$repo.log)"
-    return
-  fi
+  for lock in $locks; do
+    if ! o=$(cd "$(dirname "$lock")" && CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow \
+      cargo update ${flags[@]+"${flags[@]}"} 2>&1); then
+      echo "$o"
+      result fail "cargo update failed for $lock (see $LOGDIR/$repo.log)"
+      return
+    fi
+    out+="$o"$'\n'
+  done
   echo "$out"
 
+  # Advisories left after the update. The database was fetched once up front;
+  # an audit that produces no report is a failure, never a clean result.
+  local vulns="" v
+  for lock in $locks; do
+    if ! v=$({ cargo audit --no-fetch --json -f "$lock" 2>/dev/null || true; } \
+      | jq -er '[.vulnerabilities.list[] | "\(.advisory.id) \(.package.name)@\(.package.version)"] | unique | join(", ")'); then
+      result fail "cargo audit produced no report for $lock"
+      return
+    fi
+    [[ -n $v ]] && vulns+="${vulns:+; }$lock: $v"
+  done
+  local affected=""
+  [[ -n $vulns ]] && affected=" ${RED}still affected: $vulns$R"
+
   local changes
-  changes=$(grep -E '^ *(Updating|Adding|Removing|Downgrading) [^ ]+ v' <<<"$out" || true)
+  changes=$(grep -E '^ *(Updating|Adding|Removing|Downgrading) [^ ]+ v' <<<"$out" | sed 's/^ *//' | sort -u || true)
   if grep -q Downgrading <<<"$changes"; then
     result fail "would downgrade: $(grep Downgrading <<<"$changes" | awk '{print $2" "$3"->"$5}' | paste -sd, - | sed 's/,/, /g')"
     return
   fi
-  if [[ -z $changes ]] || { ((!DRY)) && git diff --quiet -- Cargo.lock; }; then
-    result skip "already up to date"
+  if [[ -z $changes ]] || { ((!DRY)) && git diff --quiet -- $locks; }; then
+    result skip "already up to date$affected"
     return
   fi
 
@@ -155,7 +174,7 @@ bump_one() {
   n=$(wc -l <<<"$changes" | tr -d ' ')
   ((RELEASE)) && [[ -f scripts/release.sh && $HOLD != *" $repo "* ]] && releasing=1
   if ((DRY)); then
-    result ok "$n crate(s) would change$( ((releasing)) && echo ', with a patch release')"
+    result ok "$n crate(s) would change$( ((releasing)) && echo ', with a patch release')$affected"
     return
   fi
 
@@ -168,10 +187,11 @@ bump_one() {
       $1 == "Adding"   { printf "| %s | | %s |\n", $2, $3 }
       $1 == "Removing" { printf "| %s | %s | |\n", $2, $3 }
     ' <<<"$changes"
+    [[ -n $vulns ]] && printf '\nStill affected after the update: %s\n' "$vulns"
   )
 
   git switch --quiet -C "$branch"
-  git add Cargo.lock
+  git add $locks
   if [[ -d changelog.d ]]; then
     local frag="changelog.d/unreleased/internal/cargo-update-$DATE.md"
     mkdir -p "${frag%/*}"
@@ -219,7 +239,7 @@ bump_one() {
   if ((MERGE)) && ! gh pr merge -R "$gh_repo" "$url" --squash --auto >/dev/null 2>&1; then
     note+="; auto-merge unavailable"
   fi
-  result ok "$url $DIM($note)$R"
+  result ok "$url $DIM($note)$R$affected"
 }
 export -f bump_one slug
 
@@ -252,6 +272,11 @@ wait_published() {
     printf '%snot published after %s minutes: %s%s\n' "$YEL" "$WAIT" "$(paste -sd, - <<<"$pending")" "$R"
   fi
 }
+
+# One advisory database fetch for the whole run; the per-repo audits only read it.
+cargo audit --json -f "${workspace[0]}/Cargo.lock" >/dev/null 2>&1 \
+  || [[ -d ${CARGO_HOME:-$HOME/.cargo}/advisory-db ]] \
+  || { echo "could not fetch the RustSec advisory database" >&2; exit 1; }
 
 printf '%sBumping %d repo(s)%s%s, %d at a time%s\n' "$B" "${#repos[@]}" \
   "$( ((DRY)) && echo ' (dry run)')" "$R$DIM" "$JOBS" "$R"

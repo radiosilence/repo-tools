@@ -21,6 +21,8 @@ Opens a `Cargo.lock` update PR in every Rust repository in the workspace, and en
 ./repo-tools/bump.sh --release --hold koan   # also cut a patch release in each PR, except koan's
 ```
 
+Every tracked `Cargo.lock` is updated, nested ones included (fuzz targets, sub-projects, test fixtures), and each is checked with `cargo audit` afterwards. Advisories that survive the update are printed with the result and listed in the PR body. The advisory database is fetched once per run; an audit that produces no report fails the repository rather than passing as clean, since concurrent audits contending for the database otherwise print nothing.
+
 Repositories that keep a `changelog.d/` also get an `internal` fragment naming the updated crates, committed with the lock file.
 
 Repositories are updated in tiers, ordered by the crates they publish to one another: a repository that depends on another workspace repository's crate, from crates.io or git, is updated after it. `graph.py` works out the order from every `Cargo.toml`. Forks are not counted as publishers, since they carry upstream's crate names while the workspace depends on upstream's releases.
