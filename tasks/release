@@ -99,12 +99,14 @@ if [ -f README.md ] && [ -f Cargo.toml ]; then
   IFS=. read -r new_major new_minor _ <<<"$version"
   crates=$(cargo metadata --no-deps --format-version 1 --manifest-path "$manifest" |
     python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
-  for name in $crates; do
+  for crate in $crates; do
+    # Cargo takes - and _ as the same in a crate's name; the README keeps its spelling.
+    name=${crate//[-_]/[-_]}
     sed -E -i.bak \
-      -e "s/^$name = \"[0-9]+\.[0-9]+\"/$name = \"$new_major.$new_minor\"/" \
-      -e "s/^$name = \"[0-9]+\.[0-9]+\.[0-9]+\"/$name = \"$version\"/" \
-      -e "s/package = \"$name\", version = \"[0-9]+\.[0-9]+\"/package = \"$name\", version = \"$new_major.$new_minor\"/" \
-      -e "s/package = \"$name\", version = \"[0-9]+\.[0-9]+\.[0-9]+\"/package = \"$name\", version = \"$version\"/" \
+      -e "s/^($name) = \"[0-9]+\.[0-9]+\"/\1 = \"$new_major.$new_minor\"/" \
+      -e "s/^($name) = \"[0-9]+\.[0-9]+\.[0-9]+\"/\1 = \"$version\"/" \
+      -e "s/package = \"($name)\", version = \"[0-9]+\.[0-9]+\"/package = \"\1\", version = \"$new_major.$new_minor\"/" \
+      -e "s/package = \"($name)\", version = \"[0-9]+\.[0-9]+\.[0-9]+\"/package = \"\1\", version = \"$version\"/" \
       README.md
   done
   rm -f README.md.bak
