@@ -48,23 +48,23 @@ It makes one GraphQL request for all repositories. Use it instead of `gh run wat
 
 ## tasks/
 
-mise tasks shared by every repository, which each repository names in its `mise.toml` by raw URL at a pinned commit:
+mise tasks shared by every repository. Each repository includes the whole directory from `main` in its `mise.toml`, ahead of its own tasks:
 
 ```toml
-[tasks.changelog]
-file = "https://raw.githubusercontent.com/radiosilence/repo-tools/<commit>/tasks/changelog"
+[settings]
+experimental = true
 
-[tasks.unreleased]
-file = "https://raw.githubusercontent.com/radiosilence/repo-tools/<commit>/tasks/unreleased"
-
-[tasks.release]
-file = "https://raw.githubusercontent.com/radiosilence/repo-tools/<commit>/tasks/release"
+[task_config]
+includes = ["git::https://github.com/radiosilence/repo-tools.git//tasks?ref=main", "mise-tasks"]
 ```
 
-They were copies in each repository that had begun to drift; a fix now lands once and reaches a repository when its pin moves. Pinning a commit rather than `main` means a change here cannot break every repository's release at once.
+They were copies in each repository that had begun to drift. A task added or fixed here reaches every repository without a pull request to each; CI here runs the tests and shellcheck before anything merges, since a broken task breaks every repository at once. A repository's own task of the same name wins, because later includes override earlier ones, so a repository that needs something different keeps its own. Including a `git::` source is experimental in mise, hence the setting.
 
 - **changelog** writes `CHANGELOG.md` from the fragments in `changelog.d/` (`--check`, `--lint`, `--stdout`, `--release X.Y.Z`). `--unreleased` prints the sections waiting to be released and exits 1 when there are none. The format is described at the top of the script.
-- **unreleased** is `changelog --unreleased`, for scripts and for a quick look before cutting a release.
-- **release** opens a release pull request whose body is the unreleased sections. It moves `version` in `Cargo.toml` (or `$RELEASE_MANIFEST`, set in the task's `env`), the internal crates' pins beside a `path =` there, `Cargo.lock`'s own entries, and `deploy/pulumi`'s package version and `APP_VERSION` where they exist. Anything else that moves with the version goes in the repository's own `release:bump` task, which receives the new version and the current one.
+- **unreleased** is `changelog --unreleased`, for scripts and for a look before cutting a release.
+- **release** opens a release pull request whose body is the unreleased sections. It moves `version` in `Cargo.toml` (or `$RELEASE_MANIFEST`, set in the repository's `[env]`), the internal crates' pins beside a `path =` there, `Cargo.lock`'s own entries, and `deploy/pulumi`'s package version and `APP_VERSION` where they exist. Anything else that moves with the version goes in the repository's own `release:bump` task, which receives the new version and the current one.
+- **fmt** runs `cargo fmt --all`, and `askama-analyzer fmt` where `mise.toml` names askama-analyzer.
+- **audit** checks `Cargo.lock` against RustSec advisories: `cargo deny` where there is a `deny.toml`, `cargo audit` otherwise.
+- **setup:hooks** installs the lefthook hooks.
 
-The tasks find the repository from where they run, never from their own location, since mise keeps a fetched task in its cache. `python3 -m unittest discover tests` runs the changelog tests.
+The tasks find the repository from where they run, never from their own location, since mise keeps fetched tasks in its cache. `python3 -m unittest discover tests` runs the changelog tests.
