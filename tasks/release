@@ -16,6 +16,9 @@
 #   - a README.md line naming one of the workspace's crates as a dependency
 #     (`name = "0.3"`, `package = "name", version = "0.3"`), in the form it
 #     already has: major.minor, or the whole version
+#   - the apps' own versions: XcodeGen's MARKETING_VERSION in a project.yml and
+#     a literal Gradle versionName, wherever one equals the current version
+#     (one that does not, such as a test harness's, is left and named)
 #   - deploy/pulumi/package.json's version and deploy/pulumi/src/versions.ts's
 #     APP_VERSION, where they exist
 #   - anything else the repository's own `release:bump` task moves, given the
@@ -110,6 +113,22 @@ if [ -f README.md ] && [ -f Cargo.toml ]; then
       README.md
   done
   rm -f README.md.bak
+fi
+
+apps=()
+while IFS= read -r f; do apps+=("$f"); done < <(git ls-files '*project.yml' '*build.gradle.kts' '*build.gradle')
+for f in ${apps[@]+"${apps[@]}"}; do
+  sed -E -i.bak \
+    -e "s/^( *MARKETING_VERSION: *)(\"?)$current(\"?) *\$/\1\2$version\3/" \
+    -e "s/^( *versionName *=? *\")$current(\")/\1$version\2/" \
+    "$f"
+  rm -f "$f.bak"
+done
+others=$(grep -nE '^ *(MARKETING_VERSION: *"?[0-9]+\.[0-9]+\.[0-9]+|versionName *=? *"[0-9]+\.[0-9]+\.[0-9]+")' ${apps[@]+"${apps[@]}"} /dev/null |
+  grep -vE "MARKETING_VERSION: *\"?$version\"? *\$|versionName *=? *\"$version\"" || true)
+if [ -n "$others" ]; then
+  echo "left at another version than $current, as it was:" >&2
+  printf '%s\n' "$others" | sed 's/^/  /' >&2
 fi
 
 if [ -f deploy/pulumi/package.json ]; then
