@@ -14,7 +14,7 @@ set -euo pipefail
 DATE=${1:-$(date +%Y-%m-%d)}
 
 owners=$(for d in */; do
-  [[ -e $d/.git && -f $d/Cargo.lock ]] && git -C "$d" remote get-url origin
+  if [[ -e $d/.git && -f $d/Cargo.lock ]]; then git -C "$d" remote get-url origin; fi
 done | sed -E 's#^.*github\.com[:/]##; s#/.*##' | sort -u | sed 's/^/user:/' | paste -sd' ' -)
 if [[ -z $owners ]]; then
   echo "status.sh: no Rust repos in $PWD; run it from the workspace directory" >&2
