@@ -33,7 +33,7 @@ order it was cut in.
     mise run changelog --notes [V]   print V's entries as plain text for
                                      TestFlight's "What to Test"; with no version,
                                      the unreleased ones since the latest release,
-                                     or that release's when nothing is waiting
+                                     or that release's when nothing is unreleased
 
 Shared by every repository from radiosilence/repo-tools, so it finds the
 repository from where it runs (mise's project root, or the enclosing git
@@ -251,8 +251,8 @@ def latest(fragments):
 
 def notes(fragments, version):
     """Plain text for a build's "What to Test": `version`'s entries, or with
-    no version the unreleased ones, or the latest release's when no
-    unreleased entry is for testers; whole entries up to NOTES_LIMIT."""
+    no version the unreleased ones, or the latest release's when nothing is
+    unreleased; whole entries up to NOTES_LIMIT."""
     if version:
         if not VERSION.match(version) or not (fragments / version).is_dir():
             raise Malformed(f"{version}: not a released version")
@@ -263,11 +263,14 @@ def notes(fragments, version):
         unreleased = fragments / "unreleased"
         intro, sections = release(unreleased, True) if unreleased.is_dir() else (None, [])
         lead = f"Since {since}:" if since else ""
+    waiting = bool(intro or sections)
     sections = [(h, c) for h, c in sections if h not in NOTES_SKIP]
-    if not version and not intro and not sections and since:
-        return notes(fragments, since)
     if not intro and not sections:
-        return f"No changes recorded since {since}.\n" if not version and since else "No changes recorded.\n"
+        if version or not since:
+            return "No changes recorded.\n"
+        # A release's own build has nothing unreleased: it shows the release.
+        # Internal changes alone are not the release's news.
+        return f"No changes for testers since {since}.\n" if waiting else notes(fragments, since)
     blocks = [lead] if lead else []
     # An intro too long to leave room for any entry is left to the changelog.
     if intro and units(plain(intro)) <= NOTES_LIMIT // 2:
