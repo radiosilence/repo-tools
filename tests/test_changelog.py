@@ -104,6 +104,27 @@ class Changelog(unittest.TestCase):
         shown = out.count("\u2022 ")
         self.assertTrue(out.endswith(f"And {60 - shown} more in the changelog.\n"), out[-80:])
 
+    def test_notes_strip_markdown_but_keep_code(self):
+        self.write(
+            "unreleased/fixed/5-md.md",
+            "- **Bold.** *Em* and _em_, `__init__` and `a*b*c`, [spec](https://x.test/Foo_(bar)).\n",
+        )
+        self.assertIn("• Bold. Em and em, __init__ and a*b*c, spec.\n", self.run_script("--notes").stdout)
+
+    def test_notes_without_changelog_d_say_nothing_recorded(self):
+        shutil.rmtree(self.root / "changelog.d")
+        result = self.run_script("--notes")
+        self.assertEqual((result.returncode, result.stdout), (0, "No changes recorded.\n"))
+
+    def test_notes_stay_within_the_limit_with_a_long_intro_and_emoji(self):
+        self.write("unreleased/_intro.md", "Long. " * 900 + "\n")
+        for n in range(60):
+            self.write(f"unreleased/added/{n}.md", f"- **Entry {n}.** " + "\U0001f600 " * 30 + "\n")
+        out = self.run_script("--notes").stdout
+        self.assertLessEqual(len(out.encode("utf-16-le")) // 2, 4000)
+        self.assertNotIn("Long.", out)
+        self.assertTrue(out.endswith(f"And {60 - out.count(chr(0x2022))} more in the changelog.\n"))
+
     def test_notes_refuse_an_unknown_version(self):
         result = self.run_script("--notes", "9.9.9")
         self.assertNotEqual(result.returncode, 0)

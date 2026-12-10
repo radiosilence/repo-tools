@@ -221,16 +221,28 @@ NOTES_SKIP = {"Internal", "Tests"}
 
 
 def plain(chunk):
-    """A fragment as plain text: list markers as bullets, and no emphasis,
-    code marks or link targets, since TestFlight shows the text as written."""
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", chunk)
-    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)
-    text = text.replace("`", "")
-    text = re.sub(r"^(\s*)- ", lambda m: m.group(1) + "\u2022 ", text, flags=re.M)
+    """A fragment as plain text: list markers as bullets, headings as their
+    text, and no emphasis, code marks or link targets, since TestFlight shows
+    the text as written."""
+    code = []
+    text = re.sub(r"`([^`]*)`", lambda m: code.append(m.group(1)) or f"\x00{len(code) - 1}\x00", chunk)
+    text = re.sub(r"\[([^\]]+)\]\((?:[^()]|\([^)]*\))+\)", r"\1", text)
+    text = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", text)
+    text = re.sub(r"(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])", r"\2", text)
+    text = re.sub(r"^#+\s+", "", text, flags=re.M)
+    text = re.sub(r"^(\s*)- ", lambda m: m.group(1) + "• ", text, flags=re.M)
+    text = re.sub(r"\x00(\d+)\x00", lambda m: code[int(m.group(1))], text)
     return text.strip()
 
 
+def units(text):
+    """Length as App Store Connect counts it, in UTF-16 code units."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def latest(fragments):
+    if not fragments.is_dir():
+        return None
     versions = [p.name for p in fragments.iterdir() if p.is_dir() and VERSION.match(p.name)]
     return max(versions, key=lambda v: tuple(int(n) for n in v.split(".")), default=None)
 
@@ -251,22 +263,25 @@ def notes(fragments, version):
     sections = [(h, c) for h, c in sections if h not in NOTES_SKIP]
     if not intro and not sections:
         return f"No changes recorded since {since}.\n" if not version and since else "No changes recorded.\n"
-    blocks = [b for b in (lead, plain(intro) if intro else "") if b]
-    total = sum(len(chunks) for _, chunks in sections)
+    blocks = [lead] if lead else []
+    # An intro too long to leave room for any entry is left to the changelog.
+    if intro and units(plain(intro)) <= NOTES_LIMIT // 2:
+        blocks.append(plain(intro))
+    is_entry = lambda chunk: chunk.startswith("- ")
+    total = sum(1 for _, chunks in sections for c in chunks if is_entry(c))
     shown = 0
     for heading, chunks in sections:
         lines = [heading]
         for chunk in chunks:
             entry = plain(chunk)
-            text = "\n\n".join(blocks + ["\n".join(lines + [entry])])
             # Leaves room for the closing line about what did not fit.
-            if len(text) + 40 > NOTES_LIMIT:
+            if units("\n\n".join(blocks + ["\n".join(lines + [entry])])) + 40 > NOTES_LIMIT:
                 if len(lines) > 1:
                     blocks.append("\n".join(lines))
                 blocks.append(f"And {total - shown} more in the changelog.")
                 return "\n\n".join(blocks) + "\n"
             lines.append(entry)
-            shown += 1
+            shown += is_entry(chunk)
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks) + "\n"
 
