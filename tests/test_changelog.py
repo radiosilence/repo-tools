@@ -93,8 +93,11 @@ class Changelog(unittest.TestCase):
         )
 
     def test_notes_with_nothing_unreleased_are_the_latest_release(self):
-        self.write("unreleased/internal/4-ci.md", "- **CI.**\n")
         self.assertEqual(self.run_script("--notes").stdout, self.run_script("--notes", "0.10.0").stdout)
+
+    def test_notes_with_only_internal_changes_say_so(self):
+        self.write("unreleased/internal/4-ci.md", "- **CI.**\n")
+        self.assertEqual(self.run_script("--notes").stdout, "No changes for testers since 0.10.0.\n")
 
     def test_notes_with_no_release_and_nothing_unreleased_say_so(self):
         shutil.rmtree(self.root / "changelog.d")
