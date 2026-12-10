@@ -92,9 +92,14 @@ class Changelog(unittest.TestCase):
             "Since 0.10.0:\n\nFixed\n\u2022 Linked. See the docs and code.\n",
         )
 
-    def test_notes_with_nothing_unreleased_say_so(self):
+    def test_notes_with_nothing_unreleased_are_the_latest_release(self):
         self.write("unreleased/internal/4-ci.md", "- **CI.**\n")
-        self.assertEqual(self.run_script("--notes").stdout, "No changes recorded since 0.10.0.\n")
+        self.assertEqual(self.run_script("--notes").stdout, self.run_script("--notes", "0.10.0").stdout)
+
+    def test_notes_with_no_release_and_nothing_unreleased_say_so(self):
+        shutil.rmtree(self.root / "changelog.d")
+        self.write("unreleased/internal/4-ci.md", "- **CI.**\n")
+        self.assertEqual(self.run_script("--notes").stdout, "No changes recorded.\n")
 
     def test_notes_keep_whole_entries_within_the_limit(self):
         for n in range(60):
