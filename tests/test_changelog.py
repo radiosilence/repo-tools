@@ -72,6 +72,64 @@ class Changelog(unittest.TestCase):
     def changelog(self):
         return (self.root / "CHANGELOG.md").read_text()
 
+    def test_notes_for_a_release_are_plain_text(self):
+        result = self.run_script("--notes", "0.10.0")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(
+            result.stdout,
+            "The database moves to schema 3.\n\n"
+            "Security\n\u2022 Tokens are compared in constant time.\n\n"
+            "Added\n\u2022 Ten. A blank line after it, as written.\n"
+            "\u2022 Nested. Detail.\n  \u2022 A sub-point.\n\n"
+            "Fixed\n\u2022 Ten fixed.\n",
+        )
+
+    def test_notes_without_a_version_are_the_unreleased_since_the_latest(self):
+        self.write("unreleased/fixed/3-link.md", "- **Linked.** See [the docs](https://x.test/) and `code`.\n")
+        self.write("unreleased/internal/4-ci.md", "- **CI.** Testers do not see this.\n")
+        self.assertEqual(
+            self.run_script("--notes").stdout,
+            "Since 0.10.0:\n\nFixed\n\u2022 Linked. See the docs and code.\n",
+        )
+
+    def test_notes_with_nothing_unreleased_say_so(self):
+        self.write("unreleased/internal/4-ci.md", "- **CI.**\n")
+        self.assertEqual(self.run_script("--notes").stdout, "No changes recorded since 0.10.0.\n")
+
+    def test_notes_keep_whole_entries_within_the_limit(self):
+        for n in range(60):
+            self.write(f"unreleased/added/{n}.md", f"- **Entry {n}.** " + "words " * 20 + "\n")
+        out = self.run_script("--notes").stdout
+        self.assertLessEqual(len(out), 4000)
+        shown = out.count("\u2022 ")
+        self.assertTrue(out.endswith(f"And {60 - shown} more in the changelog.\n"), out[-80:])
+
+    def test_notes_strip_markdown_but_keep_code(self):
+        self.write(
+            "unreleased/fixed/5-md.md",
+            "- **Bold.** *Em* and _em_, `__init__` and `a*b*c`, [spec](https://x.test/Foo_(bar)).\n",
+        )
+        self.assertIn("• Bold. Em and em, __init__ and a*b*c, spec.\n", self.run_script("--notes").stdout)
+
+    def test_notes_without_changelog_d_say_nothing_recorded(self):
+        shutil.rmtree(self.root / "changelog.d")
+        result = self.run_script("--notes")
+        self.assertEqual((result.returncode, result.stdout), (0, "No changes recorded.\n"))
+
+    def test_notes_stay_within_the_limit_with_a_long_intro_and_emoji(self):
+        self.write("unreleased/_intro.md", "Long. " * 900 + "\n")
+        for n in range(60):
+            self.write(f"unreleased/added/{n}.md", f"- **Entry {n}.** " + "\U0001f600 " * 30 + "\n")
+        out = self.run_script("--notes").stdout
+        self.assertLessEqual(len(out.encode("utf-16-le")) // 2, 4000)
+        self.assertNotIn("Long.", out)
+        self.assertTrue(out.endswith(f"And {60 - out.count(chr(0x2022))} more in the changelog.\n"))
+
+    def test_notes_refuse_an_unknown_version(self):
+        result = self.run_script("--notes", "9.9.9")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a released version", result.stderr)
+
     def test_released_history_is_written_as_it_is(self):
         self.assertEqual(self.run_script().returncode, 0)
         self.assertEqual(self.changelog, RELEASED)

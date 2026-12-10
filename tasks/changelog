@@ -5,6 +5,7 @@
 #USAGE flag "--stdout" help="Print the changelog instead of writing it"
 #USAGE flag "--unreleased" help="Print what is waiting to be released; fail if nothing is"
 #USAGE flag "--release <version>" help="Turn the unreleased fragments into this version"
+#USAGE flag "--notes [version]" help="Print a release's entries, or the unreleased ones, as plain text for testers"
 """CHANGELOG.md, generated from the fragments in changelog.d/.
 
     changelog.d/unreleased/<section>/<pr-or-slug>.md   entries not yet released
@@ -28,6 +29,9 @@ order it was cut in.
     mise run changelog --stdout      print it instead of writing it
     mise run changelog --unreleased  print the unreleased sections; exit 1 if there
                                      are none
+    mise run changelog --notes [V]   print V's entries, or with no version the
+                                     unreleased ones since the latest release, as
+                                     plain text for TestFlight's "What to Test"
 
 Shared by every repository from radiosilence/repo-tools, so it finds the
 repository from where it runs (mise's project root, or the enclosing git
@@ -210,6 +214,78 @@ def cut(fragments, version):
             (source / name).rmdir()
 
 
+# What testers are shown: App Store Connect caps "What to Test" at 4000
+# characters, and the internal and test sections are not theirs.
+NOTES_LIMIT = 4000
+NOTES_SKIP = {"Internal", "Tests"}
+
+
+def plain(chunk):
+    """A fragment as plain text: list markers as bullets, headings as their
+    text, and no emphasis, code marks or link targets, since TestFlight shows
+    the text as written."""
+    code = []
+    text = re.sub(r"`([^`]*)`", lambda m: code.append(m.group(1)) or f"\x00{len(code) - 1}\x00", chunk)
+    text = re.sub(r"\[([^\]]+)\]\((?:[^()]|\([^)]*\))+\)", r"\1", text)
+    text = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", text)
+    text = re.sub(r"(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])", r"\2", text)
+    text = re.sub(r"^#+\s+", "", text, flags=re.M)
+    text = re.sub(r"^(\s*)- ", lambda m: m.group(1) + "• ", text, flags=re.M)
+    text = re.sub(r"\x00(\d+)\x00", lambda m: code[int(m.group(1))], text)
+    return text.strip()
+
+
+def units(text):
+    """Length as App Store Connect counts it, in UTF-16 code units."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def latest(fragments):
+    if not fragments.is_dir():
+        return None
+    versions = [p.name for p in fragments.iterdir() if p.is_dir() and VERSION.match(p.name)]
+    return max(versions, key=lambda v: tuple(int(n) for n in v.split(".")), default=None)
+
+
+def notes(fragments, version):
+    """Plain text for a build's "What to Test": `version`'s entries, or with
+    no version the unreleased ones, whole entries up to NOTES_LIMIT."""
+    if version:
+        if not VERSION.match(version) or not (fragments / version).is_dir():
+            raise Malformed(f"{version}: not a released version")
+        intro, sections = release(fragments / version, False)
+        lead = ""
+    else:
+        since = latest(fragments)
+        unreleased = fragments / "unreleased"
+        intro, sections = release(unreleased, True) if unreleased.is_dir() else (None, [])
+        lead = f"Since {since}:" if since else ""
+    sections = [(h, c) for h, c in sections if h not in NOTES_SKIP]
+    if not intro and not sections:
+        return f"No changes recorded since {since}.\n" if not version and since else "No changes recorded.\n"
+    blocks = [lead] if lead else []
+    # An intro too long to leave room for any entry is left to the changelog.
+    if intro and units(plain(intro)) <= NOTES_LIMIT // 2:
+        blocks.append(plain(intro))
+    is_entry = lambda chunk: chunk.startswith("- ")
+    total = sum(1 for _, chunks in sections for c in chunks if is_entry(c))
+    shown = 0
+    for heading, chunks in sections:
+        lines = [heading]
+        for chunk in chunks:
+            entry = plain(chunk)
+            # Leaves room for the closing line about what did not fit.
+            if units("\n\n".join(blocks + ["\n".join(lines + [entry])])) + 40 > NOTES_LIMIT:
+                if len(lines) > 1:
+                    blocks.append("\n".join(lines))
+                blocks.append(f"And {total - shown} more in the changelog.")
+                return "\n\n".join(blocks) + "\n"
+            lines.append(entry)
+            shown += is_entry(chunk)
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     action = parser.add_mutually_exclusive_group()
@@ -218,11 +294,15 @@ def main():
     action.add_argument("--stdout", action="store_true")
     action.add_argument("--unreleased", action="store_true")
     action.add_argument("--release", metavar="VERSION")
+    action.add_argument("--notes", metavar="VERSION", nargs="?", const="")
     parser.add_argument("--root", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = args.root or project_root()
     fragments, changelog = root / "changelog.d", root / "CHANGELOG.md"
     try:
+        if args.notes is not None:
+            sys.stdout.write(notes(fragments, args.notes))
+            return
         if args.unreleased:
             text = unreleased_text(fragments)
             if not text:
