@@ -6,7 +6,8 @@
 #
 # Branches release-vX.Y.Z from origin/main, moves the version, turns the
 # unreleased changelog fragments into it and opens the pull request, whose
-# body is what is being released. CI tags and publishes when it merges.
+# body is what is being released, and sets it to merge itself once its checks
+# pass. CI tags and publishes when it merges.
 #
 # Shared by every repository from radiosilence/repo-tools. What moves with the
 # version:
@@ -160,6 +161,12 @@ echo "committed release: $tag on $branch"
 if [ "$push" = 1 ]; then
   git push -q -u origin "$branch"
   gh pr create --title "release: $tag" --body "$notes"
+  # With no check required, auto-merge would merge at once and publish what CI has not passed.
+  if [ "$(gh api 'repos/{owner}/{repo}/rules/branches/main' -q 'any(.[]; .type == "required_status_checks")')" = true ]; then
+    gh pr merge "$branch" --auto --squash || echo "warning: auto-merge is not set; merge it once its checks pass" >&2
+  else
+    echo "warning: main requires no checks, so auto-merge is not set; merge it once its checks pass" >&2
+  fi
 else
   echo "not pushed (--no-push)"
 fi
