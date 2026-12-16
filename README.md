@@ -69,3 +69,9 @@ They were copies in each repository that had begun to drift. A task added or fix
 - **setup:hooks** installs the lefthook hooks.
 
 The tasks find the repository from where they run, never from their own location, since mise keeps fetched tasks in its cache. `python3 -m unittest discover tests` runs the changelog tests.
+
+## CI/CD
+
+The workspace's repositories share one shape of pipeline, specified in [koan's STANDARD.md](https://github.com/radiosilence/koan/blob/main/STANDARD.md), §16 to §18. A pull request is for review, so it runs the basic checks (format, lint, tests) on Linux and builds nothing, a release or `bump.sh` pull request included. `main` runs every check and every build. A release runs the same and then publishes.
+
+It is one workflow per repository, with each job defined once and the event deciding which run. Builds on pull requests held the few macOS and arm64 runners while `main` waited, and `main` repeated them after the merge. The cost is that a change which only breaks a build is found on `main` and fixed forward, so check that `main` is green before merging a release pull request.
