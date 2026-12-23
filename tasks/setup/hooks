@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 #MISE description="Install the git hooks"
 set -euo pipefail
-# A repository without an hk.pkl still has its hooks in lefthook.yml.
-if [[ ! -e hk.pkl ]]; then
-  exec lefthook install
-fi
-# hk's hooks live in git's config and run beside scripts in .git/hooks, so
-# lefthook's scripts would run as well.
+# hk's hooks live in git's config and run beside scripts in .git/hooks, so any
+# that lefthook left in a checkout would run as well.
 hooks=$(git rev-parse --git-path hooks)
 for hook in "$hooks"/*; do
   if [[ -f $hook ]] && grep -q 'call_lefthook' "$hook"; then
