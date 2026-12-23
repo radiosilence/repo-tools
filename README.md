@@ -66,7 +66,7 @@ They were copies in each repository that had begun to drift. A task added or fix
 - **release** opens a release pull request whose body is the unreleased sections, and sets it to merge once its checks pass. On a repository whose ruleset requires no checks it leaves the merge to you, since auto-merge there would publish before CI had run. It moves `version` in `Cargo.toml` (or `$RELEASE_MANIFEST`, set in the repository's `[env]`), the internal crates' pins beside a `path =` there, `Cargo.lock`'s own entries, and `deploy/pulumi`'s package version and `APP_VERSION` where they exist. A `README.md` line naming one of the workspace's crates as a dependency moves too, keeping its form, and so do the apps' own versions: XcodeGen's `MARKETING_VERSION` in a `project.yml` and a literal Gradle `versionName`, wherever one equals the current version. One at another version, such as a test harness's, is left and named in the output. Anything else that moves with the version goes in the repository's own `release:bump` task, which receives the new version and the current one; a `release:check` task, given the same, runs before anything changes and stops the release by failing. Where `deploy/pulumi/` exists, it ends with the command that deploys the release once it is published.
 - **fmt** runs `cargo fmt --all`, and `askama-analyzer fmt` where `mise.toml` names askama-analyzer.
 - **audit** checks `Cargo.lock` against RustSec advisories: `cargo deny` where there is a `deny.toml`, `cargo audit` otherwise.
-- **setup:hooks** installs the lefthook hooks.
+- **setup:hooks** installs the git hooks: hk's where there is an `hk.pkl`, lefthook's otherwise.
 
 The tasks find the repository from where they run, never from their own location, since mise keeps fetched tasks in its cache. `python3 -m unittest discover tests` runs the changelog tests.
 
@@ -75,3 +75,15 @@ The tasks find the repository from where they run, never from their own location
 The workspace's repositories share one shape of pipeline, specified in [koan's STANDARD.md](https://github.com/radiosilence/koan/blob/main/STANDARD.md), §16 to §18. A pull request is for review, so it runs the basic checks (format, lint, tests) on Linux and builds nothing, a release or `bump.sh` pull request included. `main` runs every check and every build. A release runs the same and then publishes.
 
 It is one workflow per repository, with each job defined once and the event deciding which run. Builds on pull requests held the few macOS and arm64 runners while `main` waited, and `main` repeated them after the merge. The cost is that a change which only breaks a build is found on `main` and fixed forward, so check that `main` is green before merging a release pull request.
+
+## hk/
+
+Git hooks shared by every repository, as [hk](https://hk.jdx.dev) configuration. A Rust repository's `hk.pkl` amends `rust.pkl` from `main`:
+
+```pkl
+amends "hk:/git/github.com/radiosilence/repo-tools@~main/hk/rust.pkl"
+```
+
+Before a commit, it formats the staged Rust files, leaving unstaged changes and other files alone, and runs actionlint and shellcheck (errors only) on the staged workflows and scripts. Before a push, it checks the formatting of the pushed Rust files and, when a manifest or the lockfile changed, that `Cargo.lock` is current. `vendor/` is never formatted. The repository's `mise.toml` provides `hk`, `actionlint` and `shellcheck`, and `mise run setup:hooks` installs the hooks.
+
+A repository adds steps of its own below the `amends` line, and a step of the same name replaces the shared one. hk refreshes its copy of `main` hourly and uses the last one when offline, so a change here reaches every repository within the hour; `hk cache clear` fetches it at once.

@@ -1,4 +1,4 @@
-# Every repository takes tasks/ from main, so a change here reaches all of
+# Every repository takes tasks/ and hk/ from main, so a change here reaches all of
 # them at once: it is checked before it merges.
 name: CI
 
@@ -19,3 +19,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -m unittest discover tests
       - run: grep -rlE '^#!/usr/bin/env (bash|sh)' tasks | xargs shellcheck
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install: false
+      - name: Shared git hooks
+        env:
+          HK_FILE: hk/rust.pkl
+        run: |
+          mise x hk@2.18.0 -- hk validate --deny-warnings
+          mise x hk@2.18.0 -- hk test --step rustfmt
