@@ -84,6 +84,6 @@ Git hooks shared by every repository, as [hk](https://hk.jdx.dev) configuration.
 amends "hk:/git/github.com/radiosilence/repo-tools@~main/hk/rust.pkl"
 ```
 
-Before a commit, it formats the staged Rust files, leaving unstaged changes and other files alone, and runs actionlint and shellcheck (errors only) on the staged workflows and scripts. Before a push, it checks the formatting of the pushed Rust files and, when a manifest or the lockfile changed, that `Cargo.lock` is current. `vendor/` is never formatted. The repository's `mise.toml` provides `hk`, `actionlint` and `shellcheck`, and `mise run setup:hooks` installs the hooks.
+Before a commit, it formats the staged Rust files, leaving unstaged changes and other files alone, runs actionlint and shellcheck (errors only) on the staged workflows and scripts, and refuses merge conflict markers and, outside Rust sources, private keys. Before a push, it checks the formatting of the pushed Rust files and, when a manifest or the lockfile changed, that `Cargo.lock` is current. `vendor/` is never formatted. The repository's `mise.toml` provides `hk`, `actionlint` and `shellcheck`, and `mise run setup:hooks` installs the hooks.
 
 A repository adds steps of its own below the `amends` line, and a step of the same name replaces the shared one. hk refreshes its copy of `main` hourly and uses the last one when offline, so a change here reaches every repository within the hour; `hk cache clear` fetches it at once.

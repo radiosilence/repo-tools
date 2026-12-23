@@ -28,3 +28,4 @@ jobs:
         run: |
           mise x hk@2.18.0 -- hk validate --deny-warnings
           mise x hk@2.18.0 -- hk test --step rustfmt
+          mise x hk@2.18.0 -- hk test --step private-key
