@@ -1,0 +1,93 @@
+/// The git hooks of a Rust repository. A repository's `hk.pkl` amends this from
+/// `main` and adds or excludes what is its own.
+amends "hk:/Config.pkl"
+
+import "hk:/Builtins.pkl"
+
+min_hk_version = "2.18.0"
+
+// rustfmt reads each file on stdin, which formats that file alone. Given a path,
+// as hk's own rustfmt and cargo_fmt builtins do, it also rewrites the modules the
+// file declares, which are not part of the commit. With no `fix`, hk applies the
+// diff, and a file that does not parse fails with rustfmt's error.
+local rustfmt = new Step {
+  glob = "**/*.rs"
+  exclude = "vendor/**"
+  check_diff = new CommandSpec {
+    command = new Command {
+      argv = List("hk", "util", "format-diff", "{{files}}", "--", "rustfmt", "--edition", "2024")
+    }
+    effect = "read"
+  }
+  tests {
+    ["formats a file and not the module it declares"] {
+      run = "diff"
+      files = List("{{tmp}}/main.rs")
+      write {
+        ["{{tmp}}/main.rs"] = "mod child;\nfn   main( ) {}\n"
+        ["{{tmp}}/child.rs"] = "fn   child( ) {}\n"
+      }
+      expect {
+        files {
+          ["{{tmp}}/main.rs"] = "mod child;\nfn main() {}\n"
+          ["{{tmp}}/child.rs"] = "fn   child( ) {}\n"
+        }
+      }
+    }
+  }
+}
+
+steps {
+  ["rustfmt"] = rustfmt
+  ["merge-conflict"] = Builtins.check_merge_conflict
+  // Every file, since hk's own detect_private_key reads only text types, which
+  // leave out .pem and .key. Rust sources hold throwaway keys as test constants.
+  ["private-key"] {
+    glob = "**/*"
+    exclude = "**/*.rs"
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("hk", "util", "detect-private-key", "{{files}}")
+      }
+      effect = "read"
+    }
+    tests {
+      ["refuses a .pem"] {
+        run = "check"
+        files = List("{{tmp}}/key.pem")
+        write {
+          ["{{tmp}}/key.pem"] = "-----BEGIN PRIVATE KEY-----\nMAA=\n-----END PRIVATE KEY-----\n"
+        }
+        expect {
+          code = 1
+        }
+      }
+    }
+  }
+  ["actionlint"] = Builtins.actionlint
+  // Reports only: the builtin also applies shellcheck's suggested edits, and
+  // quoting an expansion can change what a script does. Errors alone block a
+  // commit, since the warnings include word splitting a script relies on.
+  ["shellcheck"] = (Builtins.shellcheck) {
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("shellcheck", "--severity=error", "{{files}}")
+      }
+      effect = "read"
+    }
+    check_diff = null
+    check_after_diff = false
+  }
+}
+
+hooks {
+  ["pre-push"] {
+    steps {
+      ["rustfmt"] = rustfmt
+      ["lockfile"] {
+        glob = List("**/Cargo.toml", "Cargo.lock")
+        check = "cargo metadata --locked --format-version 1 > /dev/null"
+      }
+    }
+  }
+}
