@@ -51,7 +51,7 @@ jobs:
           gh repo list "$GITHUB_REPOSITORY_OWNER" --source --no-archived --visibility public --limit 1000 --json nameWithOwner -q '.[].nameWithOwner' |
             xargs -P 8 -I{} sh -c 'if gh api "repos/$1/contents/Cargo.lock" --silent 2>/dev/null; then git clone -q --filter=blob:none "https://github.com/$1.git"; fi' _ {}
       - name: Update them
-        run: ./repo-tools/bump.sh $DRY
+        run: ./repo-tools/bump.sh ${DRY:+-n}
 
   land:
     name: Merge the ones that passed
@@ -62,4 +62,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ./land.sh $DRY
+      - run: ./land.sh ${DRY:+-n}
