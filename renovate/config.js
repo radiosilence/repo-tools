@@ -1,0 +1,87 @@
+// Renovate's settings for every repository. A repository needs no file of its
+// own; anything particular to one is a rule below.
+const path = require("node:path");
+
+const own = ["/^askamastar/", "/^askama-/", "/^sando/", "/^koan-/"];
+const compatible = [
+  { matchCurrentVersion: "!/^0/", matchUpdateTypes: ["minor", "patch"], matchManagers: ["cargo"] },
+  { matchCurrentVersion: "/^0/", matchUpdateTypes: ["patch"], matchManagers: ["cargo"] },
+];
+const weekly = ["before 9am on monday"];
+const afterUpdate = path.join(__dirname, "after-update.sh");
+
+module.exports = {
+  platform: "github",
+  repositories: ["radiosilence/sando", "radiosilence/mcp-gateway", "radiosilence/sbr", "radiosilence/repo-tools"],
+  onboarding: false,
+  requireConfig: "ignored",
+  binarySource: "global",
+  platformCommit: "enabled",
+  allowedCommands: [`^${afterUpdate} [\\w./-]+ [\\w./,-]*$`],
+
+  extends: [":disableRateLimiting"],
+  timezone: "Europe/London",
+  enabledManagers: ["cargo", "custom.regex"],
+  customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["renovate/VERSION"],
+      matchStrings: ["(?<currentValue>\\S+)"],
+      depNameTemplate: "renovate",
+      datasourceTemplate: "npm",
+    },
+  ],
+  semanticCommits: "disabled",
+  dependencyDashboard: false,
+  prConcurrentLimit: 5,
+  assignees: ["radiosilence"],
+
+  // A malicious release is usually found within days. Security fixes skip this.
+  minimumReleaseAge: "7 days",
+  minimumReleaseAgePackageManagerSync: true,
+  internalChecksFilter: "strict",
+  osvVulnerabilityAlerts: true,
+
+  // Renovate merges by itself, once every check has passed. GitHub's auto-merge
+  // waits only for required checks, and many repositories have none.
+  platformAutomerge: false,
+  automergeStrategy: "squash",
+
+  postUpgradeTasks: {
+    commands: [`${afterUpdate} {{{branchName}}} {{#each upgrades}}{{{depName}}},{{/each}}`],
+    fileFilters: ["changelog.d/unreleased/internal/*.md"],
+    executionMode: "branch",
+  },
+
+  lockFileMaintenance: { enabled: true, automerge: true, schedule: weekly },
+  packageRules: [
+    ...compatible.map((match) => ({
+      ...match,
+      groupName: "compatible dependencies",
+      automerge: true,
+      schedule: weekly,
+    })),
+    {
+      description: "The owner's crates move at once, breaking or not",
+      matchPackageNames: own,
+      groupName: "our crates",
+      automerge: true,
+      minimumReleaseAge: null,
+      schedule: ["at any time"],
+    },
+    {
+      description: "Pinned to a commit, so every commit to koan is an update",
+      matchDepNames: ["koan-kit"],
+      groupName: "koan-kit",
+      automerge: true,
+      minimumReleaseAge: null,
+      schedule: weekly,
+    },
+    {
+      description: "Pinned exactly: its display names are unstable API",
+      matchRepositories: ["radiosilence/sando"],
+      matchPackageNames: ["icu_locale"],
+      enabled: false,
+    },
+  ],
+};

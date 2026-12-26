@@ -18,11 +18,14 @@ Opens a `Cargo.lock` update PR in every Rust repository in the workspace, and en
 ./repo-tools/bump.sh                    # every repo with a tracked Cargo.lock
 ./repo-tools/bump.sh -n                 # dry run: report changes, push nothing
 ./repo-tools/bump.sh -j8 --no-merge koan sift
+./repo-tools/bump.sh --release --hold koan   # also cut a patch release in each PR, except koan's
 ```
 
 Repositories that keep a `changelog.d/` also get an `internal` fragment naming the updated crates, committed with the lock file.
 
 Repositories are updated in tiers, ordered by the crates they publish to one another: a repository that depends on another workspace repository's crate, from crates.io or git, is updated after it. `graph.py` works out the order from every `Cargo.toml`. Forks are not counted as publishers, since they carry upstream's crate names while the workspace depends on upstream's releases.
+
+With `--release`, each repository that has a `scripts/release.sh` runs it with `patch` on top of the update commit, so the PR carries both and merging it releases. After each tier, the script waits (up to `--wait` minutes, default 90) until the crates that tier released, and that later tiers use, appear in the crates.io index, so the next tier resolves against them. The wait reads the crates.io sparse index, never the GitHub API. `--hold` keeps a repository out of the release step, for one whose release ships more than its dependencies, such as an app.
 
 The PR is opened against the repository's own `origin`, so a fork's PR does not go to its upstream.
 
@@ -30,29 +33,7 @@ Each repository is updated in a temporary worktree cut from `origin`'s default b
 
 Resolution ignores declared `rust-version`s. Edition 2024 workspaces otherwise resolve to the newest versions compatible with their MSRV, so a stale `rust-version` makes `cargo update` downgrade crates, including past security fixes. Any update that still downgrades a crate fails for that repository instead of opening a PR.
 
-Auto-merge only waits for checks the repository requires, so it is enabled only where there are some. Elsewhere `land.sh` merges the PR. A repository whose last bump is still open is skipped until that one is dealt with.
-
-## land.sh
-
-Merges the open bump PRs whose checks have all passed, and lists the rest. `-n` only lists.
-
-## release.sh
-
-Starts a patch release, through the repository's `release.yml`, in each named repository that has something unreleased and whose latest `main` run passed. `-n` only lists.
-
-```sh
-./repo-tools/release.sh -n sift tomlq
-```
-
-## Weekly upkeep
-
-`.github/workflows/upkeep.yml` runs `bump.sh` on Mondays and `land.sh` every morning, so routine updates need neither a person nor a model. What they leave open goes to the Claude job in `jobs/upkeep.md`. Releases are not scheduled.
-
-It needs a secret, `UPKEEP_TOKEN`: a fine-grained token for the owner's repositories with read and write access to contents and pull requests. The workflow's own token reaches only this repository, and pull requests it opens start no checks.
-
-## jobs/
-
-Claude's cloud scheduled tasks. See [jobs/README.md](jobs/README.md).
+Auto-merge only waits for checks the repository requires. In a repository without required status checks, the PR merges as soon as it is created.
 
 ## status.sh
 
@@ -64,6 +45,33 @@ Lists every PR `bump.sh` opened on a given day, with its checks, auto-merge, the
 ```
 
 It makes one GraphQL request for all repositories. Use it instead of `gh run watch`, which polls every three seconds per run: a handful of those running for twenty minutes exhaust the 5,000-request hourly limit.
+
+## release.sh
+
+Releases every repository that has something to release. The changelog fragments waiting decide the version, by the table at the top of the script, and each repository's own `release.yml` opens its release PR.
+
+```sh
+./repo-tools/release.sh                   # say what would be released
+./repo-tools/release.sh --go --hold koan  # release all but koan
+```
+
+A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`.
+
+## renovate/
+
+[Renovate](https://docs.renovatebot.com) keeps Cargo dependencies current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every four hours.
+
+- The owner's own crates move as soon as they are published. Everything else waits seven days, except security fixes.
+- Compatible updates, the owner's crates and lockfile refreshes merge once every check passes. Incompatible third-party updates wait for a person.
+- `after-update.sh` downloads the crates through [Socket Firewall](https://github.com/SocketDev/sfw-free) and writes the changelog fragment. An update the firewall blocks does not merge.
+
+It runs as a GitHub App, whose key is in the `renovate` environment, which only `main` can use. The app needs read and write access to contents, pull requests, issues and commit statuses, and read access to checks and Dependabot alerts. To add a repository, list it in `config.js` and install the app on it.
+
+`bump.sh` remains for repositories not listed there.
+
+## jobs/
+
+Claude's cloud scheduled tasks. See [jobs/README.md](jobs/README.md).
 
 ## tasks/
 

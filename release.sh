@@ -1,35 +1,81 @@
 #!/usr/bin/env bash
-# Start a patch release in each named repository that has something to release.
+# Release every repository that has something to release.
 #
-# Usage: release.sh [-n] REPO...
-#   -n, --dry-run  say what would be released; start nothing
-#   REPO           a repository of the logged-in user with a release.yml
+# Usage: release.sh [--go] [--major] [--hold REPO]... [REPO...]
+#   --go         start the releases (default: only say what they would be)
+#   --major      include major releases, which are otherwise only listed
+#   --hold REPO  leave REPO out (repeatable)
+#   REPO...      only these (default: all of the logged-in user's repositories)
 #
-# One is released only when its latest push to main passed CI and it has
-# changelog fragments waiting. Its own release.yml opens the release PR.
+# The changelog fragments waiting decide the version:
+#
+#              breaking, removed   added   anything else
+#   from 1.0   major               minor   patch
+#   below 1.0  minor               minor   patch
+#
+# A repository is skipped unless CI passed on its newest commit to main, or if a
+# release pull request is already open. Its own release.yml opens that pull
+# request.
 set -euo pipefail
 
-DRY=0
-[[ ${1:-} == -n || ${1:-} == --dry-run ]] && DRY=1 && shift
-(($#)) || { sed -n '4,6s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-OWNER=$(gh api user --jq .login)
-
-for name; do
-  repo=$OWNER/$name
-  head=$(gh api "repos/$repo/commits/main" --jq .sha)
-  ci=$(gh run list -R "$repo" --branch main --event push --commit "$head" --limit 20 \
-    --json workflowName,status,conclusion \
-    -q '[.[] | select(.workflowName | startswith("CI"))][0] | if . == null then "none" elif .status == "completed" then .conclusion else .status end')
-  waiting=$(gh api "repos/$repo/git/trees/main?recursive=1" \
-    --jq '[.tree[].path | select(test("^changelog\\.d/unreleased/.*\\.md$"))] | length')
-  if [[ $ci != success ]]; then
-    echo "skip     $name: main is $ci"
-  elif [[ $waiting == 0 ]]; then
-    echo "skip     $name: nothing unreleased"
-  elif ((DRY)); then
-    echo "would release $name ($waiting changelog entries)"
-  else
-    gh workflow run release.yml -R "$repo" -f bump=patch
-    echo "started  $name"
-  fi
+GO=0 MAJOR=0 HOLD=" "
+repos=()
+while (($#)); do
+  case $1 in
+    --go) GO=1 ;;
+    --major) MAJOR=1 ;;
+    --hold) HOLD+="$2 "; shift ;;
+    -h | --help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) repos+=("$1") ;;
+  esac
+  shift
 done
+OWNER=$(gh api user --jq .login)
+export OWNER GO MAJOR HOLD
+if ((${#repos[@]} == 0)); then
+  while read -r name; do repos+=("$name"); done \
+    < <(gh repo list "$OWNER" --source --no-archived --limit 1000 --json name -q '.[].name')
+fi
+
+release_one() {
+  set -euo pipefail
+  local name=$1 repo=$OWNER/$1 head tree waiting ci pr version bump="patch"
+  say() { printf '%-8s %-20s %s\n' "$1" "$name" "$2"; }
+
+  head=$(gh api "repos/$repo/commits/HEAD" --jq .sha 2>/dev/null) || exit 0
+  tree=$(gh api "repos/$repo/git/trees/$head?recursive=1" --jq '.tree[].path')
+  waiting=$(grep -E '^changelog\.d/unreleased/[^/]+/.*\.md$' <<<"$tree" | cut -d/ -f3 | sort -u) || exit 0
+  grep -qx '.github/workflows/release.yml' <<<"$tree" || { say skip "has no release.yml"; exit 0; }
+  [[ $HOLD != *" $name "* ]] || { say held "by --hold"; exit 0; }
+
+  ci=$(gh run list -R "$repo" --commit "$head" --limit 30 --json workflowName,event,status,conclusion \
+    -q '[.[] | select(.event != "pull_request" and (.workflowName | startswith("CI")))][0]
+        | if . == null then "not run" elif .status == "completed" then .conclusion else .status end')
+  [[ $ci == success ]] || { say skip "CI on main: $ci"; exit 0; }
+  pr=$(gh pr list -R "$repo" --state open --limit 100 --json number,headRefName \
+    -q '[.[] | select(.headRefName | startswith("release-v"))][0].number // empty')
+  [[ -z $pr ]] || { say skip "#$pr is already open"; exit 0; }
+
+  version=$(grep -E '^changelog\.d/[0-9]+\.[0-9]+\.[0-9]+/' <<<"$tree" | cut -d/ -f2 | sort -uV | tail -1) || version=0.0.0
+  if grep -qxE 'breaking|removed' <<<"$waiting"; then
+    if [[ $version == 0.* ]]; then bump=minor; else bump=major; fi
+  elif grep -qx added <<<"$waiting"; then
+    bump=minor
+  fi
+
+  local what
+  what="$bump from $version ($(paste -sd, - <<<"$waiting"))"
+  if [[ $bump == major ]] && ((!MAJOR)); then
+    say held "$what; needs --major"
+  elif ((!GO)); then
+    say would "$what"
+  elif gh workflow run release.yml -R "$repo" -f bump="$bump" >/dev/null; then
+    say started "$what"
+  else
+    say failed "$what"
+    exit 1
+  fi
+}
+export -f release_one
+printf '%s\n' "${repos[@]}" | xargs -P 8 -I{} bash -c 'release_one "$1"' _ {} | sort
