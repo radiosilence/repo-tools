@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
 # Open a Cargo.lock update PR in every Rust repo under the current directory.
 #
-# Usage: bump.sh [-n] [-j JOBS] [--no-merge] [--release] [--hold REPO]... [--wait MIN] [REPO...]
+# Usage: bump.sh [-n] [-j JOBS] [--no-merge] [REPO...]
 #   -n, --dry-run  show what would change; create no branches, push nothing
 #   -j JOBS        repos to update in parallel within a tier (default 4)
 #   --no-merge     open the PRs without enabling auto-merge
-#   --release      fold a patch release into each PR, in repos with scripts/release.sh
-#   --hold REPO    update REPO but do not release it (repeatable)
-#   --wait MIN     with --release, how long to wait for a tier to publish (default 90)
 #   REPO...        directories to update (default: every git repo with a Cargo.lock)
 #
 # Repos are updated in tiers: a repo that depends on a crate another workspace
-# repo publishes is updated after that repo. With --release, each tier waits
-# until the crates it released that other repos use appear on crates.io, so
-# the next tier resolves against them.
+# repo publishes is updated after that repo.
+#
+# A PR is set to merge itself only where the repo requires checks. Elsewhere
+# auto-merge would not wait for them, so land.sh merges it once it is green.
 #
 # Each repo is updated in a throwaway worktree cut from origin's default branch,
 # so the checkout's current branch and uncommitted work are never touched, and
@@ -27,8 +25,7 @@
 set -euo pipefail
 
 DATE=$(date +%Y-%m-%d)
-JOBS=4 DRY=0 MERGE=1 RELEASE=0 WAIT=90
-HOLD=" "
+JOBS=4 DRY=0 MERGE=1
 repos=()
 
 while (($#)); do
@@ -37,10 +34,7 @@ while (($#)); do
     -j) JOBS=$2; shift ;;
     -j*) JOBS=${1#-j} ;;
     --no-merge) MERGE=0 ;;
-    --release) RELEASE=1 ;;
-    --hold) HOLD+="${2%/} "; shift ;;
-    --wait) WAIT=$2; shift ;;
-    -h | --help) sed -n '2,16s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) repos+=("${1%/}") ;;
   esac
@@ -59,7 +53,7 @@ LOGDIR=${TMPDIR:-/tmp}
 LOGDIR=$(mktemp -d "${LOGDIR%/}/bump.XXXXXX")
 # Worktrees live under LOGDIR; trust it so mise shims work there.
 export MISE_TRUSTED_CONFIG_PATHS="$LOGDIR${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_CONFIG_PATHS}"
-export ROOT LOGDIR DATE DRY MERGE RELEASE HOLD B DIM RED GRN YEL R
+export ROOT LOGDIR DATE DRY MERGE B DIM RED GRN YEL R
 
 workspace=()
 for d in */; do
@@ -80,16 +74,13 @@ for owner in $(for d in "${workspace[@]}"; do slug "$d"; done | cut -d/ -f1 | so
     || echo "warning: could not list forks of $owner" >&2)
 done
 
+# shellcheck disable=SC2046 # directory names, one word each
 graph=$(python3 "$TOOLS/graph.py" ${forks[@]+"${forks[@]}"} $(printf '%s\n' "${workspace[@]}" "${repos[@]}" | sort -u))
-# Crates of each repo that other workspace repos depend on, as "REPO CRATE" lines.
-USES=$(awk -F'\t' '$1 == "uses" { print $2, $3 }' <<<"$graph")
-export USES
-
 bump_one() {
   set -euo pipefail
   # Not local: the EXIT trap fires after this function returns. Each repo runs
   # in its own bash process, so globals are safe.
-  repo=$1 wt="" branch="cargo-bumps/$DATE" relbranch=""
+  repo=$1 wt="" branch="cargo-bumps/$DATE"
   local res="$LOGDIR/$repo.result"
   exec 3>&1 >"$LOGDIR/$repo.log" 2>&1
 
@@ -104,7 +95,6 @@ bump_one() {
     [[ -n $wt ]] && git -C "$ROOT/$repo" worktree remove --force "$wt" || true
     if ((!DRY)); then
       git -C "$ROOT/$repo" branch -D "$branch" 2>/dev/null || true
-      [[ -n $relbranch ]] && git -C "$ROOT/$repo" branch -D "$relbranch" 2>/dev/null || true
     fi
   }
   trap cleanup EXIT
@@ -125,6 +115,13 @@ bump_one() {
     result skip "$branch already exists on origin"
     return
   fi
+
+  # One at a time: a bump that did not merge is there to be fixed.
+  local open
+  open=$(gh pr list -R "$gh_repo" --state open --limit 100 --json number,headRefName,isCrossRepository \
+    -q 'map(select((.isCrossRepository | not) and (.headRefName | startswith("cargo-bumps/"))))[0].number // empty') \
+    || { result fail "could not list pull requests"; return; }
+  [[ -z $open ]] || { result skip "#$open is still open"; return; }
 
   wt=$(mktemp -d "$LOGDIR/wt-$repo.XXXXXX")
   git worktree add --quiet --detach "$wt" "$base"
@@ -151,11 +148,10 @@ bump_one() {
     return
   fi
 
-  local n releasing=0
+  local n
   n=$(wc -l <<<"$changes" | tr -d ' ')
-  ((RELEASE)) && [[ -f scripts/release.sh && $HOLD != *" $repo "* ]] && releasing=1
   if ((DRY)); then
-    result ok "$n crate(s) would change$( ((releasing)) && echo ', with a patch release')"
+    result ok "$n crate(s) would change"
     return
   fi
 
@@ -181,33 +177,7 @@ bump_one() {
   fi
   run git commit --quiet -m "Update Cargo dependencies"
 
-  local title="Update Cargo dependencies ($DATE)" body=$table tag=""
-  if ((releasing)); then
-    # The repo's own release script, cut from this commit rather than from the
-    # default branch, so the release carries the update.
-    local head script="$LOGDIR/release-$repo.sh"
-    head=$(git rev-parse HEAD)
-    sed "s#$base#$head#g" scripts/release.sh >"$script"
-    if ! run bash "$script" patch --no-push; then
-      result fail "release script failed (see $LOGDIR/$repo.log)"
-      return
-    fi
-    relbranch=$(git branch --show-current)
-    title=$(git log -1 --format=%s)
-    tag=${title#release: }
-    local section
-    section=$(awk -v h="## ${tag#v}" '$0==h{f=1;next} f&&/^## /{exit} f' CHANGELOG.md 2>/dev/null || true)
-    body=$(printf '%s\n\n---\n\n%s\n' "$section" "$table")
-    # Crates other workspace repos depend on, and the version they wait for.
-    local wanted
-    wanted=$(awk -v r="$repo" '$1 == r { print $2 }' <<<"$USES")
-    if [[ -n $wanted ]]; then
-      cargo metadata --no-deps --format-version 1 \
-        | jq -r '.packages[] | "\(.name) \(.version)"' \
-        | awk 'NR == FNR { w[$1]; next } $1 in w' <(echo "$wanted") - >"$LOGDIR/$repo.publish"
-    fi
-  fi
-
+  local title="Update Cargo dependencies ($DATE)" body=$table
   run git push --quiet -u origin "HEAD:$branch" || { result fail "git push failed"; return; }
 
   local url
@@ -215,43 +185,19 @@ bump_one() {
     --title "$title" --body "$body") \
     || { result fail "pushed $branch but gh pr create failed"; return; }
 
-  local note="$n crates${tag:+, $tag}"
-  if ((MERGE)) && ! gh pr merge -R "$gh_repo" "$url" --squash --auto >/dev/null 2>&1; then
-    note+="; auto-merge unavailable"
+  local note="$n crates" required
+  if ((MERGE)); then
+    required=$(gh api "repos/$gh_repo/rules/branches/${base#origin/}" \
+      --jq 'map(select(.type == "required_status_checks")) | length' 2>/dev/null) || required=0
+    if [[ $required == 0 ]]; then
+      note+="; land.sh merges it"
+    elif ! gh pr merge -R "$gh_repo" "$url" --squash --auto >/dev/null 2>&1; then
+      note+="; auto-merge unavailable"
+    fi
   fi
   result ok "$url $DIM($note)$R"
 }
 export -f bump_one slug
-
-# The crates.io sparse index path of a crate.
-index_path() {
-  local c
-  c=$(tr '[:upper:]' '[:lower:]' <<<"$1")
-  case ${#c} in
-    1) echo "1/$c" ;;
-    2) echo "2/$c" ;;
-    3) echo "3/${c:0:1}/$c" ;;
-    *) echo "${c:0:2}/${c:2:2}/$c" ;;
-  esac
-}
-
-wait_published() {
-  local deadline=$((SECONDS + WAIT * 60)) pending
-  pending=$(cat "$@")
-  printf '%swaiting for %s%s\n' "$DIM" "$(awk '{ print $1 " " $2 }' <<<"$pending" | paste -sd, - | sed 's/,/, /g')" "$R"
-  while [[ -n $pending ]] && ((SECONDS < deadline)); do
-    local left=""
-    while read -r crate version; do
-      curl -fsS -A "repo-tools-bump" "https://index.crates.io/$(index_path "$crate")" 2>/dev/null \
-        | grep -q "\"vers\":\"$version\"" || left+="$crate $version"$'\n'
-    done <<<"$pending"
-    pending=${left%$'\n'}
-    [[ -n $pending ]] && sleep 30
-  done
-  if [[ -n $pending ]]; then
-    printf '%snot published after %s minutes: %s%s\n' "$YEL" "$WAIT" "$(paste -sd, - <<<"$pending")" "$R"
-  fi
-}
 
 printf '%sBumping %d repo(s)%s%s, %d at a time%s\n' "$B" "${#repos[@]}" \
   "$( ((DRY)) && echo ' (dry run)')" "$R$DIM" "$JOBS" "$R"
@@ -266,11 +212,6 @@ for t in $tiers; do
   ((${#tier[@]})) || continue
   printf '\n%sTier %s%s\n' "$B" "$t" "$R"
   printf '%s\n' "${tier[@]}" | xargs -P "$JOBS" -I{} bash -c 'bump_one "$1"' _ {} || true
-  published=()
-  for repo in "${tier[@]}"; do
-    [[ -s $LOGDIR/$repo.publish ]] && published+=("$LOGDIR/$repo.publish")
-  done
-  ((${#published[@]})) && wait_published "${published[@]}"
 done
 
 ok=0 skip=0 fail=0

@@ -1,0 +1,65 @@
+# Opens the weekly Cargo update PRs and merges those that pass. See the README.
+name: Upkeep
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      run:
+        description: What to run
+        type: choice
+        options: [bump, land]
+        default: bump
+      dry-run:
+        description: Change nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upkeep
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ secrets.UPKEEP_TOKEN }}
+  DRY: ${{ inputs.dry-run && '-n' || '' }}
+
+jobs:
+  bump:
+    name: Open update PRs
+    if: github.event.schedule == '0 5 * * 1' || inputs.run == 'bump'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # The tools a repository names are not needed to update its lockfile.
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo-tools
+          persist-credentials: false
+      - name: Clone every Rust repository
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::UPKEEP_TOKEN is not set"; exit 1; }
+          gh auth setup-git
+          git config --global user.name "$(gh api user --jq '.name // .login')"
+          git config --global user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+          gh repo list "$GITHUB_REPOSITORY_OWNER" --source --no-archived --visibility public --limit 1000 --json nameWithOwner -q '.[].nameWithOwner' |
+            xargs -P 8 -I{} sh -c 'if gh api "repos/$1/contents/Cargo.lock" --silent 2>/dev/null; then git clone -q --filter=blob:none "https://github.com/$1.git"; fi' _ {}
+      - name: Update them
+        run: ./repo-tools/bump.sh $DRY
+
+  land:
+    name: Merge the ones that passed
+    if: github.event.schedule == '0 9 * * *' || inputs.run == 'land'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./land.sh $DRY
