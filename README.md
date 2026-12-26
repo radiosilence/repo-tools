@@ -46,6 +46,33 @@ Lists every PR `bump.sh` opened on a given day, with its checks, auto-merge, the
 
 It makes one GraphQL request for all repositories. Use it instead of `gh run watch`, which polls every three seconds per run: a handful of those running for twenty minutes exhaust the 5,000-request hourly limit.
 
+## release.sh
+
+Releases every repository that has something to release. The changelog fragments waiting decide the version, by the table at the top of the script, and each repository's own `release.yml` opens its release PR.
+
+```sh
+./repo-tools/release.sh                   # say what would be released
+./repo-tools/release.sh --go --hold koan  # release all but koan
+```
+
+A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`.
+
+## renovate/
+
+[Renovate](https://docs.renovatebot.com) keeps Cargo dependencies current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every four hours.
+
+- The owner's own crates move as soon as they are published. Everything else waits seven days, except security fixes.
+- Compatible updates, the owner's crates and lockfile refreshes merge once every check passes. Incompatible third-party updates wait for a person.
+- `after-update.sh` downloads the crates through [Socket Firewall](https://github.com/SocketDev/sfw-free) and writes the changelog fragment. An update the firewall blocks does not merge.
+
+It runs as a GitHub App, whose key is in the `renovate` environment, which only `main` can use. The app needs read and write access to contents, pull requests, issues and commit statuses, and read access to checks and Dependabot alerts. To add a repository, list it in `config.js` and install the app on it.
+
+`bump.sh` remains for repositories not listed there.
+
+## jobs/
+
+Claude's cloud scheduled tasks. See [jobs/README.md](jobs/README.md).
+
 ## tasks/
 
 mise tasks shared by every repository. Each repository includes the whole directory from `main` in its `mise.toml`, ahead of its own tasks:
