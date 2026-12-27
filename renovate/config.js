@@ -2,6 +2,36 @@
 // own; anything particular to one is a rule below.
 const path = require("node:path");
 
+const repositories = [
+  "askama-analyzer",
+  "askama-datastar",
+  "askama-gettext",
+  "askamastar",
+  "blit",
+  "blit-workflows",
+  "caldav-cli",
+  "groglog",
+  "jaritanet",
+  "koan",
+  "koan-push-relay",
+  "mariastew",
+  "mcp-gateway",
+  "metamuse",
+  "muzamana",
+  "nano-web",
+  "photowalker",
+  "pkls",
+  "repo-tools",
+  "sando",
+  "sbr",
+  "seanced",
+  "sift",
+  "spoons-mcp",
+  "watchwoman",
+  "zed-askama",
+  "zed-kakehashi",
+].map((name) => `radiosilence/${name}`);
+
 const own = ["/^askamastar/", "/^askama-/", "/^sando/", "/^koan-/"];
 const compatible = [
   { matchCurrentVersion: "!/^0/", matchUpdateTypes: ["minor", "patch"], matchManagers: ["cargo"] },
@@ -12,7 +42,7 @@ const afterUpdate = path.join(__dirname, "after-update.sh");
 
 module.exports = {
   platform: "github",
-  repositories: ["radiosilence/sando", "radiosilence/mcp-gateway", "radiosilence/sbr", "radiosilence/repo-tools"],
+  repositories,
   onboarding: false,
   requireConfig: "ignored",
   binarySource: "global",
@@ -21,7 +51,7 @@ module.exports = {
 
   extends: [":disableRateLimiting"],
   timezone: "Europe/London",
-  enabledManagers: ["cargo", "custom.regex"],
+  enabledManagers: ["cargo", "github-actions", "custom.regex"],
   customManagers: [
     {
       customType: "regex",
@@ -82,6 +112,32 @@ module.exports = {
       matchRepositories: ["radiosilence/sando"],
       matchPackageNames: ["icu_locale"],
       enabled: false,
+    },
+    {
+      description: "A workflow can reach a repository's secrets, so a person merges",
+      matchManagers: ["github-actions"],
+      groupName: "actions",
+      pinDigests: true,
+      automerge: false,
+      schedule: ["* 0-8 1 * *"],
+    },
+    {
+      matchManagers: ["github-actions"],
+      matchPackageNames: ["radiosilence/blit-workflows{/,}**"],
+      groupName: "blit-workflows",
+      automerge: true,
+      minimumReleaseAge: null,
+      schedule: ["at any time"],
+    },
+    {
+      description: "jaritanet deploys from main; the other two are used by every repository",
+      matchRepositories: [
+        "radiosilence/jaritanet",
+        "radiosilence/repo-tools",
+        "radiosilence/blit-workflows",
+      ],
+      automerge: false,
+      lockFileMaintenance: { automerge: false },
     },
   ],
 };
