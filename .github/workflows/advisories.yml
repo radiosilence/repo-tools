@@ -3,6 +3,9 @@
 name: Advisories
 
 on:
+  schedule:
+    # Each run takes one step, so a fix is several runs from an advisory to a release.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       go:
