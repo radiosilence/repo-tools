@@ -6,6 +6,11 @@ on:
   schedule:
     # Each run takes one step, so a fix is several runs from an advisory to a release.
     - cron: "7,37 * * * *"
+  # GitHub drops scheduled runs when it is busy, the frequent ones first.
+  workflow_run:
+    workflows: [Renovate]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       go:
@@ -50,7 +55,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           OWNER: ${{ github.repository_owner }}
-          GO: ${{ (github.event_name == 'schedule' || inputs.go) && '--go' || '' }}
+          GO: ${{ (github.event_name != 'workflow_dispatch' || inputs.go) && '--go' || '' }}
         run: |
           node -p 'require("./renovate/config.js").repositories.map((r) => r.split("/")[1]).join("\n")' |
             xargs mise x cargo-audit@0.23.0 -- python3 -u security/advisories.py ${GO:+"$GO"}

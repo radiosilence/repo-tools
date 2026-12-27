@@ -3,7 +3,8 @@ name: Renovate
 
 on:
   schedule:
-    - cron: "17 */4 * * *"
+    # A green pull request waits for the next run to merge it.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       dry-run:
