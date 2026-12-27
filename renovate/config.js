@@ -50,7 +50,7 @@ module.exports = {
 
   extends: [":disableRateLimiting"],
   timezone: "Europe/London",
-  enabledManagers: ["cargo", "github-actions", "custom.regex"],
+  enabledManagers: ["cargo", "github-actions", "npm", "dockerfile", "custom.regex"],
   customManagers: [
     {
       customType: "regex",
@@ -117,6 +117,39 @@ module.exports = {
       matchRepositories: ["radiosilence/pkls", "radiosilence/askama-analyzer"],
       matchPackageNames: ["lsp-types"],
       enabled: false,
+    },
+    {
+      description: "Vendored code comes from the same askama release, so a person moves both",
+      matchRepositories: ["radiosilence/askama-analyzer", "radiosilence/zed-askama"],
+      matchPackageNames: ["askama_parser", "askama_derive"],
+      enabled: false,
+    },
+    {
+      description: "Only where a rule below says so: Renovate cannot write aube-lock.yaml, and jaritanet has its own updater",
+      matchManagers: ["npm", "dockerfile"],
+      enabled: false,
+    },
+    {
+      matchRepositories: ["radiosilence/seanced"],
+      matchManagers: ["npm"],
+      groupName: "deployment package",
+      enabled: true,
+      schedule: weekly,
+    },
+    {
+      description: "A refresh would merge by itself",
+      matchManagers: ["npm"],
+      matchUpdateTypes: ["lockFileMaintenance"],
+      enabled: false,
+    },
+    {
+      description: "Pinned by digest, which has no release date to wait on",
+      matchRepositories: ["radiosilence/seanced", "radiosilence/koan-push-relay"],
+      matchManagers: ["dockerfile"],
+      groupName: "container images",
+      enabled: true,
+      minimumReleaseAge: null,
+      schedule: weekly,
     },
     {
       description: "A workflow can reach a repository's secrets, so a person merges",
