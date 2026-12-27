@@ -113,6 +113,12 @@ module.exports = {
       enabled: false,
     },
     {
+      description: "0.96's URI type refuses paths editors send, such as [id].pkl, and async-lsp is built on 0.95",
+      matchRepositories: ["radiosilence/pkls", "radiosilence/askama-analyzer"],
+      matchPackageNames: ["lsp-types"],
+      enabled: false,
+    },
+    {
       description: "A workflow can reach a repository's secrets, so a person merges",
       matchManagers: ["github-actions"],
       groupName: "actions",
