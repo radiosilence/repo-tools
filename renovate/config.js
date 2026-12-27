@@ -29,7 +29,6 @@ const repositories = [
   "spoons-mcp",
   "watchwoman",
   "zed-askama",
-  "zed-kakehashi",
 ].map((name) => `radiosilence/${name}`);
 
 const own = ["/^askamastar/", "/^askama-/", "/^sando/", "/^koan-/"];
