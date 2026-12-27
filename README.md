@@ -88,7 +88,7 @@ It runs as a GitHub App, whose key is in the `renovate` environment, which only 
 
 ## security/
 
-`advisories.py` audits every `Cargo.lock` of the repositories in `renovate/config.js` against RustSec and fixes what it can without a person. Renovate sees only the crates a manifest names, which are about one in ten of those in a lockfile. `advisories.yml` runs it.
+`advisories.py` audits every `Cargo.lock` of the repositories in `renovate/config.js` against RustSec and fixes what it can without a person. Renovate sees only the crates a manifest names, which are about one in ten of those in a lockfile. `advisories.yml` runs it every half hour; started by hand it changes nothing unless `go` is ticked.
 
 - It moves the crate to the lowest compatible release with the fix, whatever that release's age. Any other crate that comes with it has to be seven days old, and everything is downloaded through Socket Firewall.
 - The pull request is squash merged once every check has passed. An advisory rated high or critical is then released as soon as `main`'s CI passes, with whatever else is waiting short of a major, and deployed. One rated lower, or not rated, goes out with the next release.
