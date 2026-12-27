@@ -14,9 +14,10 @@
 #   from 1.0   major               minor   patch
 #   below 1.0  minor               minor   patch
 #
-# A repository is skipped unless CI passed on its newest commit to main, or if a
-# release pull request is already open. Its own release.yml opens that pull
-# request.
+# A repository is skipped unless CI passed on its newest commit to main, if a
+# release pull request is already open, or if it has never been released: some
+# only hold a name on crates.io, and a first version is a choice. Its own
+# release.yml opens the pull request.
 set -euo pipefail
 
 GO=0 PATCH=0 MAJOR=0 HOLD=" "
@@ -59,7 +60,8 @@ release_one() {
     -q '[.[] | select(.headRefName | startswith("release-v"))][0].number // empty')
   [[ -z $pr ]] || { say skip "#$pr is already open"; exit 0; }
 
-  version=$(grep -E '^changelog\.d/[0-9]+\.[0-9]+\.[0-9]+/' <<<"$tree" | cut -d/ -f2 | sort -uV | tail -1) || version=0.0.0
+  version=$(grep -E '^changelog\.d/[0-9]+\.[0-9]+\.[0-9]+/' <<<"$tree" | cut -d/ -f2 | sort -uV | tail -1) \
+    || { say skip "has never been released; its first release is started by hand"; exit 0; }
   if grep -qxE 'breaking|removed' <<<"$waiting"; then
     if [[ $version == 0.* ]]; then bump=minor; else bump=major; fi
   elif grep -qx added <<<"$waiting"; then
