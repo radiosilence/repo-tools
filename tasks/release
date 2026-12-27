@@ -6,8 +6,8 @@
 #
 # Branches release-vX.Y.Z from origin/main, moves the version, turns the
 # unreleased changelog fragments into it and opens the pull request, whose
-# body is what is being released, and sets it to merge itself once its checks
-# pass. CI tags and publishes when it merges.
+# body is what is being released, and squash merges it once its checks pass. CI
+# tags and publishes when it merges.
 #
 # Shared by every repository from radiosilence/repo-tools. What moves with the
 # version:
@@ -158,14 +158,73 @@ git add -A
 git commit -q -m "release: $tag"
 echo "committed release: $tag on $branch"
 
+# A branch rule that requires signed commits also refuses a squash of unsigned
+# ones, and a runner has no key. GitHub signs a commit made through its API.
+commit_signed() {
+  local base head
+  base=$(git rev-parse origin/main)
+  git push -q origin "$base:refs/heads/$branch"
+  head=$(python3 - "$base" "$branch" "release: $tag" <<'PY' | gh api graphql --input - --jq .data.createCommitOnBranch.commit.oid
+import base64, json, os, subprocess, sys
+base, branch, message = sys.argv[1:]
+git = lambda *args: subprocess.run(["git", *args], check=True, capture_output=True).stdout
+changed = lambda kind: [p.decode() for p in git("diff", "--no-renames", "--name-only", "-z", f"--diff-filter={kind}", base, "HEAD").split(b"\0") if p]
+print(json.dumps({
+    "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+    "variables": {"input": {
+        "branch": {"repositoryNameWithOwner": os.environ["GITHUB_REPOSITORY"], "branchName": branch},
+        "expectedHeadOid": base,
+        "message": {"headline": message},
+        "fileChanges": {
+            "additions": [{"path": p, "contents": base64.b64encode(git("show", f"HEAD:{p}")).decode()} for p in changed("AM")],
+            "deletions": [{"path": p} for p in changed("D")],
+        },
+    }},
+}))
+PY
+  )
+  git fetch -q origin "$branch"
+  if [ "$(git rev-parse FETCH_HEAD)" != "$head" ] || ! git diff --quiet HEAD FETCH_HEAD; then
+    echo "GitHub's commit is not the release that was prepared" >&2
+    return 1
+  fi
+  git reset -q --hard FETCH_HEAD
+}
+
+# Squashes the pull request once `Checks` passes, for a repository where GitHub's
+# own auto-merge cannot: with no check required it would merge at once and
+# publish what CI has not passed.
+merge_when_checked() {
+  local head state deadline=$((SECONDS + ${RELEASE_WAIT:-600}))
+  head=$(git rev-parse HEAD)
+  while ((SECONDS < deadline)); do
+    state=$(gh api "repos/{owner}/{repo}/commits/$head/check-runs?check_name=Checks" \
+      --jq '.check_runs[0] | if . == null then "none" else .conclusion // "running" end') || state=unknown
+    case $state in
+      success) gh pr merge "$branch" --squash --match-head-commit "$head"; return ;;
+      none | running | unknown) sleep "${RELEASE_POLL:-15}" ;;
+      *) echo "Checks: $state; the release is not merged" >&2; return 1 ;;
+    esac
+  done
+  echo "Checks did not finish in time; merge the release once they pass" >&2
+  return 1
+}
+
 if [ "$push" = 1 ]; then
-  git push -q -u origin "$branch"
-  gh pr create --title "release: $tag" --body "$notes"
-  # With no check required, auto-merge would merge at once and publish what CI has not passed.
-  if [ "$(gh api 'repos/{owner}/{repo}/rules/branches/main' -q 'any(.[]; .type == "required_status_checks")')" = true ]; then
-    gh pr merge "$branch" --auto --squash || echo "warning: auto-merge is not set; merge it once its checks pass" >&2
+  if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    commit_signed
   else
-    echo "warning: main requires no checks, so auto-merge is not set; merge it once its checks pass" >&2
+    git push -q -u origin "$branch"
+  fi
+  gh pr create --title "release: $tag" --body "$notes"
+  # Auto-merge needs a required check and the repository's setting.
+  if [ "$(gh api 'repos/{owner}/{repo}/rules/branches/main' -q 'any(.[]; .type == "required_status_checks")')" = true ] &&
+    gh pr merge "$branch" --auto --squash; then
+    echo "it merges once its checks pass"
+  elif [ "${GITHUB_ACTIONS:-}" = true ]; then
+    merge_when_checked
+  else
+    echo "warning: auto-merge is not set; squash merge it once its checks pass" >&2
   fi
 else
   echo "not pushed (--no-push)"
