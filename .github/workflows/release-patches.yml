@@ -1,0 +1,48 @@
+# Starts a patch release in each repository renovate/config.js lists that has
+# only patch-level changes waiting. Minor and major releases are left to a person.
+name: Release patches
+
+on:
+  schedule:
+    # Tuesday, once Monday's updates have merged and main has built them.
+    - cron: "0 8 * * 2"
+  workflow_dispatch:
+    inputs:
+      go:
+        description: Start the releases, rather than list them
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-patches
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release patches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: renovate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: write
+          permission-contents: read
+          permission-pull-requests: read
+      - env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          GO: ${{ (github.event_name == 'schedule' || inputs.go) && '--go' || '' }}
+        run: |
+          node -p 'require("./renovate/config.js").repositories.map((r) => r.split("/")[1]).join("\n")' |
+            xargs ./release.sh --patch ${GO:+"$GO"}

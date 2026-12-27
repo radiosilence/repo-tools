@@ -14,6 +14,8 @@ while IFS= read -r lock; do
 done < <(git diff --name-only -- '*Cargo.lock')
 
 [[ -d changelog.d ]] || exit 0
+# A change to workflows alone is nothing to release.
+[[ -n $(git diff --name-only -- '*Cargo.toml' '*Cargo.lock') ]] || exit 0
 crates=$(tr ',' '\n' <<<"${2:-}" | sed '/^$/d' | sort -u | sed 's/.*/`&`/' | paste -sd, - | sed 's/,/, /g')
 # Named by its content, so the next update does not overwrite an entry that is
 # still waiting for a release.

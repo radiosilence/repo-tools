@@ -55,17 +55,19 @@ Releases every repository that has something to release. The changelog fragments
 ./repo-tools/release.sh --go --hold koan  # release all but koan
 ```
 
-A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`.
+A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`, and `--patch` starts only patch releases. `release-patches.yml` runs it with `--patch` every Tuesday for the repositories in `renovate/config.js`.
 
 ## renovate/
 
-[Renovate](https://docs.renovatebot.com) keeps Cargo dependencies current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every four hours.
+[Renovate](https://docs.renovatebot.com) keeps Cargo dependencies and GitHub Actions current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every four hours.
 
 - The owner's own crates move as soon as they are published. Everything else waits seven days, except security fixes.
 - Compatible updates, the owner's crates and lockfile refreshes merge once every check passes. Incompatible third-party updates wait for a person.
+- Actions are updated monthly and wait for a person, since a workflow can reach a repository's secrets. `blit-workflows` moves at once and merges.
+- Nothing merges by itself in jaritanet, which deploys from `main`, or in repo-tools and blit-workflows, which every repository uses.
 - `after-update.sh` downloads the crates through [Socket Firewall](https://github.com/SocketDev/sfw-free) and writes the changelog fragment. An update the firewall blocks does not merge.
 
-It runs as a GitHub App, whose key is in the `renovate` environment, which only `main` can use. The app needs read and write access to contents, pull requests, issues and commit statuses, and read access to checks and Dependabot alerts. To add a repository, list it in `config.js` and install the app on it.
+It runs as a GitHub App, whose key is in the `renovate` environment, which only `main` can use. The app needs read and write access to actions, contents, pull requests, issues, commit statuses and workflows, and read access to checks and Dependabot alerts. To add a repository, list it in `config.js` and install the app on it.
 
 `bump.sh` remains for repositories not listed there.
 
