@@ -94,6 +94,9 @@ module.exports = {
   // waits only for required checks, and many repositories have none.
   platformAutomerge: false,
   automergeStrategy: "squash",
+  // It merges only while it runs. Bringing a branch up to date at each run would
+  // start its checks again, and a repository that keeps moving would never merge.
+  rebaseWhen: "conflicted",
 
   postUpgradeTasks: {
     commands: [`${afterUpdate} {{{branchName}}} {{#each upgrades}}{{{depName}}},{{/each}}`],

@@ -72,7 +72,7 @@ gh workflow run release-patches.yml -R radiosilence/repo-tools -f go=true -f rep
 
 ## renovate/
 
-[Renovate](https://docs.renovatebot.com) keeps Cargo dependencies and GitHub Actions current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every four hours.
+[Renovate](https://docs.renovatebot.com) keeps Cargo dependencies and GitHub Actions current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every hour, and a pull request that may merge by itself does so at the first run after its checks pass.
 
 - The owner's own crates move as soon as they are published. Everything else waits seven days, except security fixes.
 - Compatible updates, the owner's crates and lockfile refreshes merge once every check passes. Incompatible third-party updates wait for a person.
@@ -88,7 +88,7 @@ It runs as a GitHub App, whose key is in the `renovate` environment, which only 
 
 ## security/
 
-`advisories.py` audits every `Cargo.lock` of the repositories in `renovate/config.js` against RustSec and fixes what it can without a person. Renovate sees only the crates a manifest names, which are about one in ten of those in a lockfile. `advisories.yml` runs it every half hour; started by hand it changes nothing unless `go` is ticked.
+`advisories.py` audits every `Cargo.lock` of the repositories in `renovate/config.js` against RustSec and fixes what it can without a person. Renovate sees only the crates a manifest names, which are about one in ten of those in a lockfile. `advisories.yml` runs it every half hour, and after each run of Renovate, since GitHub drops scheduled runs when it is busy; started by hand it changes nothing unless `go` is ticked.
 
 - It moves the crate to the lowest compatible release with the fix, whatever that release's age. Any other crate that comes with it has to be seven days old, and everything is downloaded through Socket Firewall.
 - The pull request is squash merged once every check has passed. An advisory rated high or critical is then released as soon as `main`'s CI passes, with whatever else is waiting short of a major, and deployed. One rated lower, or not rated, goes out with the next release.
