@@ -7,7 +7,6 @@ const repositories = [
   "askama-datastar",
   "askama-gettext",
   "askamastar",
-  "askamastar-sha256",
   "bash-ls-rs",
   "blit",
   "blit-workflows",
