@@ -59,7 +59,9 @@ A repository is skipped while CI on its newest `main` commit has not passed. Maj
 
 ### An urgent fix
 
-1. Get the fixed crate onto `main`. Once an advisory names it, Renovate does this without the seven-day wait; run `renovate.yml` with `dry-run` off rather than wait for its next turn. Before there is an advisory, open the pull request by hand: `cargo update -p CRATE --precise VERSION`.
+[`security/`](#security) does all of this by itself for a Rust advisory with a compatible fix. By hand:
+
+1. Get the fixed crate onto `main`. Before there is an advisory, open the pull request by hand: `cargo update -p CRATE --precise VERSION`.
 2. When CI on `main` has passed, release at once, with a feature waiting or not:
 
 ```sh
@@ -83,6 +85,19 @@ gh workflow run release-patches.yml -R radiosilence/repo-tools -f go=true -f rep
 It runs as a GitHub App, whose key is in the `renovate` environment, which only `main` can use. The app needs read and write access to actions, contents, pull requests, issues, commit statuses and workflows, and read access to checks and Dependabot alerts. To add a repository, list it in `config.js` and install the app on it.
 
 `bump.sh` remains for repositories not listed there.
+
+## security/
+
+`advisories.py` audits every `Cargo.lock` of the repositories in `renovate/config.js` against RustSec and fixes what it can without a person. Renovate sees only the crates a manifest names, which are about one in ten of those in a lockfile. `advisories.yml` runs it.
+
+- It moves the crate to the lowest compatible release with the fix, whatever that release's age. Any other crate that comes with it has to be seven days old, and everything is downloaded through Socket Firewall.
+- The pull request is squash merged once every check has passed. An advisory rated high or critical is then released as soon as `main`'s CI passes, with whatever else is waiting short of a major, and deployed. One rated lower, or not rated, goes out with the next release.
+- It runs a failed job again, up to three attempts in all, since most failures on `main` are a runner that never came.
+- It opens an issue, labelled `security-advisory`, in the repository when there is no compatible fix, when the checks keep failing or when an urgent fix has not been released after six hours, and closes it once that is over. An issue or pull request that a person closes stays closed.
+- In jaritanet it only opens the pull request, since a merge there deploys.
+- An advisory acknowledged in `.cargo/audit.toml` or `deny.toml` is left alone.
+
+It does not submit to the App Store, change code for a breaking release, or see anything but Rust crates.
 
 ## jobs/
 

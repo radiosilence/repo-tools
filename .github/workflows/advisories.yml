@@ -1,0 +1,53 @@
+# Fixes published advisories in the lockfile of every repository
+# renovate/config.js lists. security/advisories.py says how.
+name: Advisories
+
+on:
+  workflow_dispatch:
+    inputs:
+      go:
+        description: Make the changes, rather than say what they would be
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advisories
+  cancel-in-progress: false
+
+jobs:
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: renovate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          install: false
+      - uses: SocketDev/action@9ba0dc64cc8718a5e775c1cbcad779f4788bf6a6 # v1.4.0
+        with:
+          mode: firewall-free
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: write
+          permission-checks: read
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+      - env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          GO: ${{ (github.event_name == 'schedule' || inputs.go) && '--go' || '' }}
+        run: |
+          node -p 'require("./renovate/config.js").repositories.map((r) => r.split("/")[1]).join("\n")' |
+            xargs mise x cargo-audit@0.23.0 -- python3 -u security/advisories.py ${GO:+"$GO"}
