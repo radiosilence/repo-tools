@@ -64,6 +64,8 @@ A repository is skipped while CI on its newest `main` commit has not passed. Maj
 - The owner's own crates move as soon as they are published. Everything else waits seven days, except security fixes.
 - Compatible updates, the owner's crates and lockfile refreshes merge once every check passes. Incompatible third-party updates wait for a person.
 - Actions are updated monthly and wait for a person, since a workflow can reach a repository's secrets. `blit-workflows` moves at once and merges.
+- séanced's npm packages, and the base images of séanced and koan-push-relay, are updated weekly and wait for a person. npm and Docker are off everywhere else.
+- No repository has a `dependabot.yml`: Renovate does not read one, and the two would open the same updates. A dependency to hold back is a rule in `config.js`.
 - Nothing merges by itself in jaritanet, which deploys from `main`, or in repo-tools and blit-workflows, which every repository uses.
 - `after-update.sh` downloads the crates through [Socket Firewall](https://github.com/SocketDev/sfw-free) and writes the changelog fragment. An update the firewall blocks does not merge.
 
