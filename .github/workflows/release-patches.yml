@@ -1,5 +1,7 @@
 # Starts a patch release in each repository renovate/config.js lists that has
-# only patch-level changes waiting. Minor and major releases are left to a person.
+# only patch-level changes waiting. Minor and major releases are left to a person,
+# but naming repositories releases them with whatever is waiting, short of a major,
+# as when a security fix cannot wait for the feature merged before it.
 name: Release patches
 
 on:
@@ -12,6 +14,10 @@ on:
         description: Start the releases, rather than list them
         type: boolean
         default: false
+      repos:
+        description: Only these, separated by spaces, minor releases included (for an urgent fix)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -42,7 +48,16 @@ jobs:
       - env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           OWNER: ${{ github.repository_owner }}
+          REPOS: ${{ inputs.repos }}
           GO: ${{ (github.event_name == 'schedule' || inputs.go) && '--go' || '' }}
         run: |
+          if [[ -n $REPOS ]]; then
+            read -ra repos <<<"$REPOS"
+            for name in "${repos[@]}"; do
+              [[ $name =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]] || { echo "::error::not a repository: $name"; exit 1; }
+            done
+            ./release.sh ${GO:+"$GO"} "${repos[@]}"
+            exit
+          fi
           node -p 'require("./renovate/config.js").repositories.map((r) => r.split("/")[1]).join("\n")' |
             xargs ./release.sh --patch ${GO:+"$GO"}

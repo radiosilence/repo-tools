@@ -57,6 +57,17 @@ Releases every repository that has something to release. The changelog fragments
 
 A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`, and `--patch` starts only patch releases. `release-patches.yml` runs it with `--patch` every Tuesday for the repositories in `renovate/config.js`.
 
+### An urgent fix
+
+1. Get the fixed crate onto `main`. Once an advisory names it, Renovate does this without the seven-day wait; run `renovate.yml` with `dry-run` off rather than wait for its next turn. Before there is an advisory, open the pull request by hand: `cargo update -p CRATE --precise VERSION`.
+2. When CI on `main` has passed, release at once, with a feature waiting or not:
+
+```sh
+gh workflow run release-patches.yml -R radiosilence/repo-tools -f go=true -f repos="koan seanced"
+```
+
+3. For a service, deploy it once the release is out: `gh workflow run update-apps.yml -R radiosilence/jaritanet`.
+
 ## renovate/
 
 [Renovate](https://docs.renovatebot.com) keeps Cargo dependencies and GitHub Actions current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every four hours.
