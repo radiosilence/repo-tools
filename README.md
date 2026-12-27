@@ -99,6 +99,10 @@ It runs as a GitHub App, whose key is in the `renovate` environment, which only 
 
 It does not submit to the App Store, change code for a breaking release, or see anything but Rust crates.
 
+## rerun.py
+
+GitHub sometimes has no macOS runner to give, cancels the job and fails the run. The **Restart lost jobs** workflow finds those runs from the last three days, on `main` and on open pull requests, in every repository in `renovate/config.js`, and runs their failed jobs again. Run it as often as you like: a run that failed for a reason of its own, or that a newer one has replaced, is left alone. At a terminal, `./rerun.py REPO...` only says what it would do, until given `--go`.
+
 ## jobs/
 
 Claude's cloud scheduled tasks. See [jobs/README.md](jobs/README.md).
