@@ -2,7 +2,7 @@
 name: Weekly dependency upkeep
 schedule: "CRON_TZ=Europe/London 0 10 * * 2"
 model: claude-sonnet-5-6
-repos: [sando, mcp-gateway, sbr]
+repos: [askamastar, koan, mcp-gateway, muzamana, sando, sbr, seanced]
 ---
 
 Renovate opens pull requests from `renovate/` branches and merges the ones that pass, except incompatible third-party updates. Fix the ones that fail because the code has to change. Work alone: do not start subagents.

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Release every repository that has something to release.
 #
-# Usage: release.sh [--go] [--major] [--hold REPO]... [REPO...]
+# Usage: release.sh [--go] [--patch] [--major] [--hold REPO]... [REPO...]
 #   --go         start the releases (default: only say what they would be)
+#   --patch      only patch releases; list the others
 #   --major      include major releases, which are otherwise only listed
 #   --hold REPO  leave REPO out (repeatable)
-#   REPO...      only these (default: all of the logged-in user's repositories)
+#   REPO...      only these (default: all of $OWNER's, or the logged-in user's)
 #
 # The changelog fragments waiting decide the version:
 #
@@ -18,21 +19,22 @@
 # request.
 set -euo pipefail
 
-GO=0 MAJOR=0 HOLD=" "
+GO=0 PATCH=0 MAJOR=0 HOLD=" "
 repos=()
 while (($#)); do
   case $1 in
     --go) GO=1 ;;
+    --patch) PATCH=1 ;;
     --major) MAJOR=1 ;;
     --hold) HOLD+="$2 "; shift ;;
-    -h | --help) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,9s/^# \{0,1\}//p' "$0"; exit 0 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) repos+=("$1") ;;
   esac
   shift
 done
-OWNER=$(gh api user --jq .login)
-export OWNER GO MAJOR HOLD
+OWNER=${OWNER:-$(gh api user --jq .login)}
+export OWNER GO PATCH MAJOR HOLD
 if ((${#repos[@]} == 0)); then
   while read -r name; do repos+=("$name"); done \
     < <(gh repo list "$OWNER" --source --no-archived --limit 1000 --json name -q '.[].name')
@@ -66,7 +68,9 @@ release_one() {
 
   local what
   what="$bump from $version ($(paste -sd, - <<<"$waiting"))"
-  if [[ $bump == major ]] && ((!MAJOR)); then
+  if [[ $bump != patch ]] && ((PATCH)); then
+    say held "$what; not a patch"
+  elif [[ $bump == major ]] && ((!MAJOR)); then
     say held "$what; needs --major"
   elif ((!GO)); then
     say would "$what"
