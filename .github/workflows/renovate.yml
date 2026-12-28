@@ -11,6 +11,10 @@ on:
         description: Change nothing
         type: boolean
         default: true
+      now:
+        description: Do not wait for Monday
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,4 +51,5 @@ jobs:
         env:
           RENOVATE_TOKEN: ${{ steps.token.outputs.token }}
           RENOVATE_CONFIG_FILE: ${{ github.workspace }}/renovate/config.js
+          UPDATE_NOW: ${{ inputs.now }}
           RENOVATE_DRY_RUN: ${{ inputs.dry-run && 'full' || '' }}

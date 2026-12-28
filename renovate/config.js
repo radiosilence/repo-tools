@@ -51,11 +51,8 @@ const repositories = [
 ].map((name) => `radiosilence/${name}`);
 
 const own = ["/^askamastar/", "/^askama-/", "/^sando/", "/^koan-/"];
-const compatible = [
-  { matchCurrentVersion: "!/^0/", matchUpdateTypes: ["minor", "patch"], matchManagers: ["cargo"] },
-  { matchCurrentVersion: "/^0/", matchUpdateTypes: ["patch"], matchManagers: ["cargo"] },
-];
-const weekly = ["before 9am on monday"];
+// UPDATE_NOW is "Do not wait for Monday" in renovate.yml.
+const weekly = [process.env.UPDATE_NOW === "true" ? "at any time" : "before 9am on monday"];
 const afterUpdate = path.join(__dirname, "after-update.sh");
 
 module.exports = {
@@ -82,6 +79,9 @@ module.exports = {
   semanticCommits: "disabled",
   dependencyDashboard: false,
   prConcurrentLimit: 5,
+  ignorePaths: ["**/vendor/**"],
+  // One pull request holds majors too. Several would conflict in the lockfile.
+  separateMajorMinor: false,
   assignees: ["radiosilence"],
 
   // A malicious release is usually found within days. Security fixes skip this.
@@ -100,33 +100,27 @@ module.exports = {
 
   postUpgradeTasks: {
     commands: [`${afterUpdate} {{{branchName}}} {{#each upgrades}}{{{depName}}},{{/each}}`],
-    fileFilters: ["changelog.d/unreleased/internal/*.md"],
+    fileFilters: ["changelog.d/unreleased/internal/*.md", "**/Cargo.toml", "**/Cargo.lock"],
     executionMode: "branch",
   },
 
-  lockFileMaintenance: { enabled: true, automerge: true, schedule: weekly },
   packageRules: [
-    ...compatible.map((match) => ({
-      ...match,
-      groupName: "compatible dependencies",
+    {
+      description: "Everything in one pull request, breaking or not. One that fails is for jobs/upkeep.md",
+      matchManagers: ["cargo", "npm", "dockerfile"],
+      groupName: "dependencies",
       automerge: true,
       schedule: weekly,
-    })),
-    {
-      description: "The owner's crates move at once, breaking or not",
-      matchPackageNames: own,
-      groupName: "our crates",
-      automerge: true,
-      minimumReleaseAge: null,
-      schedule: ["at any time"],
     },
     {
-      description: "Pinned to a commit, so every commit to koan is an update",
-      matchDepNames: ["koan-kit"],
-      groupName: "koan-kit",
-      automerge: true,
+      description: "The owner's crates",
+      matchPackageNames: own,
       minimumReleaseAge: null,
-      schedule: weekly,
+    },
+    {
+      description: "refresh.py moves it with the GPUI revision it needs",
+      matchDepNames: ["koan-kit", "koan-update", "gpui", "gpui_platform", "gpui-koan", "gpui-koan-platform"],
+      enabled: false,
     },
     {
       description: "Pinned exactly: its display names are unstable API",
@@ -154,24 +148,14 @@ module.exports = {
     {
       matchRepositories: ["radiosilence/seanced"],
       matchManagers: ["npm"],
-      groupName: "deployment package",
       enabled: true,
-      schedule: weekly,
-    },
-    {
-      description: "A refresh would merge by itself",
-      matchManagers: ["npm"],
-      matchUpdateTypes: ["lockFileMaintenance"],
-      enabled: false,
     },
     {
       description: "Pinned by digest, which has no release date to wait on",
       matchRepositories: ["radiosilence/seanced", "radiosilence/koan-push-relay", "radiosilence/metamuse"],
       matchManagers: ["dockerfile"],
-      groupName: "container images",
       enabled: true,
       minimumReleaseAge: null,
-      schedule: weekly,
     },
     {
       description: "A workflow can reach a repository's secrets, so a person merges",
@@ -197,7 +181,6 @@ module.exports = {
         "radiosilence/blit-workflows",
       ],
       automerge: false,
-      lockFileMaintenance: { automerge: false },
     },
   ],
 };
