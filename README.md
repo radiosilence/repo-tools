@@ -74,10 +74,12 @@ gh workflow run release-patches.yml -R radiosilence/repo-tools -f go=true -f rep
 
 [Renovate](https://docs.renovatebot.com) keeps Cargo dependencies and GitHub Actions current in the repositories listed in `config.js`, which holds the settings for all of them. `renovate.yml` runs it every hour, and a pull request that may merge by itself does so at the first run after its checks pass.
 
-- The owner's own crates move as soon as they are published. Everything else waits seven days, except security fixes.
-- Compatible updates, the owner's crates and lockfile refreshes merge once every check passes. Incompatible third-party updates wait for a person.
+- Each repository gets one pull request, on Monday morning, with everything in it: breaking updates, the owner's crates and a refresh of the rest of the lockfile. It merges once every check passes. One that fails is fixed by [jobs/upkeep.md](jobs/upkeep.md).
+- To have them at once, run the workflow with `now` ticked and `dry-run` not.
+- Everything waits seven days, except the owner's own crates and security fixes, which have pull requests of their own and do not wait for Monday.
+- `refresh.py` refreshes the lockfile, which Renovate cannot do beside other updates, and moves koan-kit with the GPUI revision koan pins. A crate that only the lockfile names moves in a week when something else does, or when an advisory names it.
 - Actions are updated monthly and wait for a person, since a workflow can reach a repository's secrets. `blit-workflows` moves at once and merges.
-- séanced's npm packages, and the base images of séanced, koan-push-relay and metamuse, are updated weekly and wait for a person. npm and Docker are off everywhere else.
+- séanced's npm packages, and the base images of séanced, koan-push-relay and metamuse, are in the same pull request. npm and Docker are off everywhere else.
 - No repository has a `dependabot.yml`: Renovate does not read one, and the two would open the same updates. A dependency to hold back is a rule in `config.js`.
 - Nothing merges by itself in jaritanet, which deploys from `main`, or in repo-tools and blit-workflows, which every repository uses.
 - `after-update.sh` downloads the crates through [Socket Firewall](https://github.com/SocketDev/sfw-free) and writes the changelog fragment. An update the firewall blocks does not merge.
