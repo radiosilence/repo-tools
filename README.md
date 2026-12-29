@@ -55,7 +55,7 @@ Releases every repository that has something to release. The changelog fragments
 ./repo-tools/release.sh --go --hold koan  # release all but koan
 ```
 
-A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`, and `--patch` starts only patch releases. `release-patches.yml` runs it with `--patch` every Tuesday for the repositories in `renovate/config.js`.
+A repository is skipped while CI on its newest `main` commit has not passed. Major releases are listed but need `--major`, and `--patch` starts only patch releases. `release-patches.yml` runs it with `--patch` for the repositories in `renovate/config.js` after each scheduled run of Renovate on a Tuesday, from 08:00 UTC, since GitHub can drop a weekly schedule's only run. A repository whose `main` was red the first time is released at a later run that day, and `--patch` releases none twice in a day.
 
 ### An urgent fix
 
@@ -103,7 +103,7 @@ It does not submit to the App Store, change code for a breaking release, or see 
 
 ## rerun.py
 
-GitHub sometimes has no macOS runner to give, cancels the job and fails the run. The **Restart lost jobs** workflow finds those runs from the last three days, on `main` and on open pull requests, in every repository in `renovate/config.js`, and runs their failed jobs again. Run it as often as you like: a run that failed for a reason of its own, or that a newer one has replaced, is left alone. At a terminal, `./rerun.py REPO...` only says what it would do, until given `--go`.
+GitHub sometimes has no macOS runner to give, cancels the job and fails the run. The **Restart lost jobs** workflow finds those runs from the last three days, on `main` and on open pull requests, in every repository in `renovate/config.js`, and runs their failed jobs again. It follows each run of Renovate, and then leaves a run that has had five attempts, naming it in the log. Started by hand it has no limit. A run that failed for a reason of its own, or that a newer one has replaced, is left alone. At a terminal, `./rerun.py REPO...` only says what it would do, until given `--go`.
 
 ## jobs/
 
