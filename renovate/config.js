@@ -62,7 +62,7 @@ module.exports = {
   requireConfig: "ignored",
   binarySource: "global",
   platformCommit: "enabled",
-  allowedCommands: [`^${afterUpdate} [\\w./-]+ [\\w./,-]*$`],
+  allowedCommands: [`^${afterUpdate} [\\w./-]+ [\\w./,@-]*$`],
 
   extends: [":disableRateLimiting"],
   timezone: "Europe/London",
