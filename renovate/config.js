@@ -151,12 +151,6 @@ module.exports = {
       enabled: true,
     },
     {
-      description: "@pulumi/pulumi refuses TypeScript 7",
-      matchRepositories: ["radiosilence/seanced"],
-      matchPackageNames: ["typescript"],
-      allowedVersions: "<7",
-    },
-    {
       description: "Pinned by digest, which has no release date to wait on",
       matchRepositories: ["radiosilence/seanced", "radiosilence/koan-push-relay", "radiosilence/metamuse"],
       matchManagers: ["dockerfile"],
