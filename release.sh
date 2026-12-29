@@ -3,7 +3,7 @@
 #
 # Usage: release.sh [--go] [--patch] [--major] [--hold REPO]... [REPO...]
 #   --go         start the releases (default: only say what they would be)
-#   --patch      only patch releases; list the others
+#   --patch      only patch releases, one a day in each repository; list the others
 #   --major      include major releases, which are otherwise only listed
 #   --hold REPO  leave REPO out (repeatable)
 #   REPO...      only these (default: all of $OWNER's, or the logged-in user's)
@@ -43,7 +43,7 @@ fi
 
 release_one() {
   set -euo pipefail
-  local name=$1 repo=$OWNER/$1 head tree waiting ci pr version bump="patch"
+  local name=$1 repo=$OWNER/$1 head tree waiting ci pr starting version released bump="patch"
   say() { printf '%-8s %-20s %s\n' "$1" "$name" "$2"; }
 
   head=$(gh api "repos/$repo/commits/HEAD" --jq .sha 2>/dev/null) || exit 0
@@ -60,8 +60,17 @@ release_one() {
     -q '[.[] | select(.headRefName | startswith("release-v"))][0].number // empty')
   [[ -z $pr ]] || { say skip "#$pr is already open"; exit 0; }
 
+  # A release has no pull request until its workflow has run for a while.
+  starting=$(gh run list -R "$repo" --workflow release.yml --limit 1 --json status -q '.[0].status // "completed"')
+  [[ $starting == completed ]] || { say skip "a release is starting"; exit 0; }
+
   version=$(grep -E '^changelog\.d/[0-9]+\.[0-9]+\.[0-9]+/' <<<"$tree" | cut -d/ -f2 | sort -uV | tail -1) \
     || { say skip "has never been released; its first release is started by hand"; exit 0; }
+  if ((PATCH)); then
+    # The day it was merged: publishing can take hours, or days without a runner.
+    released=$(gh api "repos/$repo/commits?path=changelog.d/$version&per_page=1" --jq '.[0].commit.committer.date')
+    [[ $released != "$(date -u +%F)"* ]] || { say skip "$version was released today"; exit 0; }
+  fi
   if grep -qxE 'breaking|removed' <<<"$waiting"; then
     if [[ $version == 0.* ]]; then bump=minor; else bump=major; fi
   elif grep -qx added <<<"$waiting"; then

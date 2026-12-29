@@ -1,8 +1,13 @@
 # Starts again the jobs GitHub had no runner for, in every repository
-# renovate/config.js lists. Run it whenever main is red for want of a Mac.
+# renovate/config.js lists. It follows Renovate, whose merges ask for many Macs at
+# once. Run it by hand to go on past the limit on attempts.
 name: Restart lost jobs
 
 on:
+  workflow_run:
+    workflows: [Renovate]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -35,6 +40,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           OWNER: ${{ github.repository_owner }}
+          LIMIT: ${{ github.event_name == 'workflow_run' && '--attempts=5' || '' }}
         run: |
           node -p 'require("./renovate/config.js").repositories.map((r) => r.split("/")[1]).join("\n")' |
-            xargs python3 -u rerun.py --go
+            xargs python3 -u rerun.py --go ${LIMIT:+"$LIMIT"}

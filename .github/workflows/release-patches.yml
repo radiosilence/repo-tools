@@ -5,9 +5,14 @@
 name: Release patches
 
 on:
-  schedule:
-    # Tuesday, once Monday's updates have merged and main has built them.
-    - cron: "0 8 * * 2"
+  # Tuesday from 08:00 UTC, once Monday's updates have merged and main has built
+  # them. GitHub drops scheduled runs when it is busy, and Renovate has several
+  # that day where a weekly schedule has one. A repository whose main was red at
+  # the first is released at a later one.
+  workflow_run:
+    workflows: [Renovate]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       go:
@@ -29,6 +34,8 @@ concurrency:
 jobs:
   release:
     name: Release patches
+    # Renovate started by hand may be a dry run, which must release nothing.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: renovate
@@ -49,8 +56,14 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           OWNER: ${{ github.repository_owner }}
           REPOS: ${{ inputs.repos }}
-          GO: ${{ (github.event_name == 'schedule' || inputs.go) && '--go' || '' }}
+          EVENT: ${{ github.event_name }}
+          GO: ${{ (github.event_name == 'workflow_run' || inputs.go) && '--go' || '' }}
         run: |
+          read -r day hour < <(date -u '+%u %-H')
+          if [[ $EVENT == workflow_run ]] && ((day != 2 || hour < 8)); then
+            echo "Patch releases start on Tuesday from 08:00 UTC"
+            exit
+          fi
           if [[ -n $REPOS ]]; then
             read -ra repos <<<"$REPOS"
             for name in "${repos[@]}"; do

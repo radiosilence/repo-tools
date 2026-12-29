@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Start again the jobs that GitHub never found a runner for.
 
-    rerun.py [--go] REPO...
+    rerun.py [--go] [--attempts N] REPO...
 
 Without --go it says what it would do and changes nothing. When GitHub has no
 runner to give, it cancels the job after a while and the run fails, though
@@ -11,6 +11,9 @@ one that failed for a reason of its own would fail the same way.
 A run that a newer one has replaced is left alone, and so is a pull request's
 once it has closed or moved on. Only a newer release replaces a release's run,
 since what is merged after it does not publish that version.
+
+With --attempts, a run that has been tried N times is named and left, so that a
+shortage of runners is not met with more work for them without end.
 """
 
 import argparse
@@ -47,7 +50,8 @@ def lost(path, run):
 
 
 def released(run):
-    return bool(RELEASE.match((run["head_commit"] or {}).get("message") or ""))
+    """Whether it publishes a release, as a scheduled run of the same commit does not."""
+    return run["event"] != "schedule" and bool(RELEASE.match((run["head_commit"] or {}).get("message") or ""))
 
 
 def current(path, run, heads, seen):
@@ -61,7 +65,7 @@ def current(path, run, heads, seen):
     return bool(since) and since[0]["id"] == run["id"]
 
 
-def rerun(name, go):
+def rerun(name, go, attempts=None):
     """What was done in one repository, a line each, and whether all of it worked."""
     path, said, worked, seen = f"repos/{OWNER}/{name}", [], True, {}
     since = (datetime.now(timezone.utc) - timedelta(days=DAYS)).strftime("%Y-%m-%d")
@@ -71,9 +75,19 @@ def rerun(name, go):
         for run in failed:
             if not current(path, run, heads, seen) or not (jobs := lost(path, run)):
                 continue
+            what = f"{name}, {run['head_branch']}: {', '.join(jobs)}"
+            if attempts and run["run_attempt"] >= attempts:
+                said.append(f"left after {run['run_attempt']} attempts {what}")
+                said.append(f"    {run['html_url']}")
+                continue
             if go:
-                api(f"{path}/actions/runs/{run['id']}/rerun-failed-jobs", "POST")
-            said.append(f"{'restarted' if go else 'would restart'} {name}, {run['head_branch']}: {', '.join(jobs)}")
+                try:
+                    api(f"{path}/actions/runs/{run['id']}/rerun-failed-jobs", "POST")
+                except (RuntimeError, subprocess.TimeoutExpired) as error:
+                    said.append(f"failed {what}: {error}")
+                    worked = False
+                    continue
+            said.append(f"{'restarted' if go else 'would restart'} {what}")
             said.append(f"    {run['html_url']}")
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         said.append(f"failed {name}: {error}")
@@ -84,10 +98,11 @@ def rerun(name, go):
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--go", action="store_true")
+    options.add_argument("--attempts", type=int, metavar="N", help="leave a run that has been tried N times")
     options.add_argument("repos", nargs="+")
     options = options.parse_args()
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        done = list(pool.map(lambda name: rerun(name, options.go), options.repos))
+        done = list(pool.map(lambda name: rerun(name, options.go, options.attempts), options.repos))
     lines = [line for said, _ in done for line in said]
     print("\n".join(lines) or "nothing is waiting on a runner that never came")
     sys.exit(not all(worked for _, worked in done))
