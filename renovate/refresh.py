@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """What Renovate cannot do in the one pull request a repository gets.
 
+    renovate/refresh.py BRANCH
+
 It cannot refresh a lockfile beside other updates, and it moves koan-kit without
 the GPUI revision koan pins, which never builds. Each step is undone if cargo
 refuses it, so that the updates Renovate made still go ahead.
+
+On any branch, it fails if a crate ends lower than main has it: the lower version
+may be one that a security fix left behind, and advisories are looked for on main
+only.
 """
 
 import os
@@ -34,30 +40,79 @@ def update(lock, *args):
     )
 
 
+def order(version):
+    """Sorts as semver does: a pre-release comes before its release."""
+    release, _, pre = version.partition("+")[0].partition("-")
+    parts = [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in pre.split(".")]
+    return [int(part) for part in release.split(".")], not pre, parts
+
+
+def span(version):
+    """The compatible range a version is in, by its first number that is not zero."""
+    numbers = order(version)[0]
+    return tuple(numbers[: next((i for i, number in enumerate(numbers) if number), 2) + 1])
+
+
+def copies(text):
+    """The version of each crate in each compatible range. Cargo keeps at most one."""
+    return {
+        (p["name"], span(p["version"])): p["version"]
+        for p in tomllib.loads(text).get("package", [])
+        if p.get("source") == REGISTRY
+    }
+
+
+def lowered(before, after):
+    """(crate, old, new) for each version that a lower one may have replaced.
+
+    new is None where the old version's range is empty and the crate is left in a
+    lower one. Whatever used it may use that one now, or be gone.
+    """
+    was, now = copies(before), copies(after)
+    found = []
+    for (name, old_span), old in was.items():
+        new = now.get((name, old_span))
+        if new and order(new) < order(old) or not new and any(n == name and s < old_span for n, s in now):
+            found.append((name, old, new))
+    return found
+
+
 def refresh(lock):
     """Move every other crate to its newest compatible release a week old."""
     before = lock.read_text()
     held = set()
     while True:
         crates = [
-            f"{REGISTRY}#{p['name']}@{p['version']}"
-            for p in tomllib.loads(before).get("package", [])
-            if p.get("source") == REGISTRY and not OWN.match(p["name"]) and p["name"] not in held
+            (name, version)
+            for (name, _), version in copies(before).items()
+            if not OWN.match(name) and (name, version) not in held
         ]
         if not crates:
             return
-        done = update(lock, *(arg for crate in crates for arg in ("-p", crate)))
+        done = update(lock, *(arg for name, version in crates for arg in ("-p", f"{REGISTRY}#{name}@{version}")))
+        after = lock.read_text()
+        down = lowered(before, after)
         # A security fix can be younger than a week, and must not be taken back.
-        # So can one that a manifest already asks for, which cargo refuses.
-        young = set(re.findall(r"Downgrading (\S+) v|for the requirement `([\w-]+) = ", done.stderr))
-        young = {name for pair in young for name in pair if name} - held
-        if done.returncode == 0 and not young:
-            return
-        lock.write_text(before)
-        if not young:
-            print(f"{lock} is not refreshed: {done.stderr.strip()[-600:]}", file=sys.stderr)
-            return
-        held |= young
+        # So can one that a manifest already asks for, which cargo refuses. Cargo
+        # keeps a young version only if it is not named. What it prints does not
+        # say that a crate went down when two versions of it change at once.
+        needed = re.findall(r"for the requirement `([\w-]+) = ", done.stderr)
+        young = {crate for crate in crates if crate[0] in needed} | {(name, old) for name, old, _ in down}
+        if down and not young - held:
+            # A held crate still goes down if a young one that only it uses is named.
+            left = copies(after)
+            young = {(name, version) for name, version in crates if (name, span(version)) not in left}
+        if young - held:
+            lock.write_text(before)
+            held |= young
+            continue
+        why = ", ".join(f"{name} would go from {old} down to {new}" for name, old, new in down if new)
+        if done.returncode:
+            why = done.stderr.strip()[-600:]
+        if why:
+            lock.write_text(before)
+            print(f"{lock} is not refreshed: {why}", file=sys.stderr)
+        return
 
 
 def pins():
@@ -89,13 +144,23 @@ def move_kit(locks):
             return
 
 
-def main():
+def main(branch):
     locks = [Path(p) for p in git("ls-files", "*Cargo.lock").splitlines()]
     locks = [p for p in locks if "vendor" not in p.parts]
-    move_kit(locks)
-    for lock in locks:
-        refresh(lock)
+    if branch == "renovate/dependencies":
+        move_kit(locks)
+        for lock in locks:
+            refresh(lock)
+    # Renovate runs this with main checked out and its own changes uncommitted.
+    down = [
+        f"{lock}: {name} would go from {old} on main down to {new}"
+        for lock in locks
+        for name, old, new in lowered(git("show", f"HEAD:{lock}"), lock.read_text())
+        if new
+    ]
+    if down:
+        sys.exit("\n".join(down))
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1])

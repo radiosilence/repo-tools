@@ -5,14 +5,12 @@
 #   CRATES  comma-separated
 #
 # In the pull request that holds everything, refreshes the rest of the lockfile.
-# Downloads the new crates through Socket Firewall, which refuses known
-# malware. If this fails, Renovate marks the update failed and does not merge
-# it. Fetching runs no build scripts.
+# In any, fails if a crate ends lower than main has it. Downloads the new crates
+# through Socket Firewall, which refuses known malware. If this fails, Renovate
+# marks the update failed and does not merge it. Fetching runs no build scripts.
 set -euo pipefail
 
-if [[ $1 == renovate/dependencies ]]; then
-  python3 "$(dirname "${BASH_SOURCE[0]}")/refresh.py"
-fi
+python3 "$(dirname "${BASH_SOURCE[0]}")/refresh.py" "$1"
 
 while IFS= read -r lock; do
   sfw cargo fetch --quiet --locked --manifest-path "$(dirname "$lock")/Cargo.toml"

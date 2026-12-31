@@ -78,6 +78,7 @@ gh workflow run release-patches.yml -R radiosilence/repo-tools -f go=true -f rep
 - To have them at once, run the workflow with `now` ticked and `dry-run` not.
 - Everything waits seven days, except the owner's own crates and security fixes, which have pull requests of their own and do not wait for Monday.
 - `refresh.py` refreshes the lockfile, which Renovate cannot do beside other updates, and moves koan-kit with the GPUI revision koan pins. A crate that only the lockfile names moves in a week when something else does, or when an advisory names it.
+- No update takes a crate below the version `main` has. A version that is already there stays, whatever its age, because a security fix may have put it there. If a crate would still end lower in the same compatible range, the update fails, naming the crate and both versions, and does not merge.
 - Actions are updated monthly and wait for a person, since a workflow can reach a repository's secrets. `blit-workflows` moves at once and merges.
 - séanced's npm packages, and the base images of séanced, koan-push-relay and metamuse, are in the same pull request. npm and Docker are off everywhere else.
 - No repository has a `dependabot.yml`: Renovate does not read one, and the two would open the same updates. A dependency to hold back is a rule in `config.js`.
