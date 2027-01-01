@@ -13,14 +13,14 @@ permissions:
 jobs:
   tasks:
     name: Tasks
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 -m unittest discover tests
       - run: grep -rlE '^#!/usr/bin/env (bash|sh)' tasks | xargs shellcheck
       - run: shellcheck -S warning release.sh renovate/*.sh
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install: false
       - name: Shared git hooks
